@@ -1,4 +1,21 @@
-# KU Smart Walking Tour API (Serverless)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/KU-smartwalkingtour/.github/main/assets/logo-256.png" alt="KU Smart Walking Tour" width="96">
+</p>
+
+<h1 align="center">KU Smart Walking Tour API (Serverless)</h1>
+
+<p align="center">날씨·대기질까지 살펴 걷기 좋은 길을 찾아 주는 <b>KU Smart Walking Tour</b>의 AWS 서버리스 백엔드</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-20-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white">
+  <img src="https://img.shields.io/badge/SST-v3-E27152?style=flat-square&logo=sst&logoColor=white">
+  <img src="https://img.shields.io/badge/AWS_Lambda-FF9900?style=flat-square&logo=awslambda&logoColor=white">
+  <img src="https://img.shields.io/badge/API_Gateway-FF4F8B?style=flat-square&logo=amazonapigateway&logoColor=white">
+  <img src="https://img.shields.io/badge/DynamoDB-4053D6?style=flat-square&logo=amazondynamodb&logoColor=white">
+  <img src="https://img.shields.io/badge/Cognito-DD344C?style=flat-square&logo=amazoncognito&logoColor=white">
+  <a href="https://obc0v1juwf.execute-api.ap-northeast-2.amazonaws.com/api-docs"><img src="https://img.shields.io/badge/API_Docs-Swagger-85EA2D?style=flat-square&logo=swagger&logoColor=black"></a>
+</p>
+
 
 KU Smart Walking Tour 서비스를 위한 AWS Serverless 기반 백엔드 API입니다.
 **SST (Serverless Stack) v3**를 사용하여 AWS Lambda, API Gateway, DynamoDB, Cognito 등의 인프라를 코드로 관리하고 배포합니다.
