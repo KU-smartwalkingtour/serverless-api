@@ -1,10 +1,6 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/KU-smartwalkingtour/.github/main/assets/logo-256.png" alt="KU Smart Walking Tour" width="96">
+  <img src="https://raw.githubusercontent.com/KU-smartwalkingtour/.github/main/assets/banners/serverless-api.svg" alt="KU Smart Walking Tour Serverless API: AWS 서버리스 백엔드" width="100%">
 </p>
-
-<h1 align="center">KU Smart Walking Tour API (Serverless)</h1>
-
-<p align="center">날씨·대기질까지 살펴 걷기 좋은 길을 찾아 주는 <b>KU Smart Walking Tour</b>의 AWS 서버리스 백엔드</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-20-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white">
