@@ -1,0 +1,156 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Route 표가 바뀌지 않았다 (경로·대상 함수·인증 여부) 1`] = `
+[
+  {
+    "auth": false,
+    "routeKey": "POST /auth/register",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": false,
+    "routeKey": "POST /auth/login",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": false,
+    "routeKey": "POST /auth/refresh-token",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": false,
+    "routeKey": "POST /auth/forgot-password/send",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": false,
+    "routeKey": "POST /auth/forgot-password/verify",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "POST /auth/logout",
+    "target": "AuthFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /weather",
+    "target": "WeatherFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /weather/summary",
+    "target": "WeatherFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /weather/airquality",
+    "target": "WeatherFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /courses/home",
+    "target": "CoursesFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /courses/course",
+    "target": "CoursesFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /courses/{courseId}",
+    "target": "CoursesFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /courses/{courseId}/coordinates",
+    "target": "CoursesFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /user/profile",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "PATCH /user/settings",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "PATCH /user/password",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "DELETE /user/withdraw",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "PUT /user/coordinates",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /user/stats",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "POST /user/stats/walk",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /user/courses/saved-courses",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "PUT /user/courses/saved-courses/{courseId}",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "DELETE /user/courses/saved-courses/{courseId}",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /user/courses/recent-courses",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "PUT /user/courses/recent-courses/{courseId}",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "DELETE /user/courses/recent-courses/{courseId}",
+    "target": "UserFunction",
+  },
+  {
+    "auth": true,
+    "routeKey": "GET /medical/search",
+    "target": "MedicalFunction",
+  },
+  {
+    "auth": false,
+    "routeKey": "GET /health",
+    "target": "src/functions/health/index.handler",
+  },
+  {
+    "auth": false,
+    "routeKey": "GET /api-docs",
+    "target": "src/functions/docs/index.handler",
+  },
+  {
+    "auth": false,
+    "routeKey": "GET /api-docs/json",
+    "target": "src/functions/docs/json.handler",
+  },
+]
+`;

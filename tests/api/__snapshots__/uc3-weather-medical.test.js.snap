@@ -1,0 +1,306 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`GET /medical/search 200 정상 1`] = `
+{
+  "body": [
+    {
+      "dutyAddr": "서울특별시 광진구 테스트로 1",
+      "dutyEryn": 1,
+      "dutyName": "테스트병원",
+      "dutyTel1": "02-000-0000",
+      "hpid": "A0000001",
+      "wgs84Lat": 37.5407,
+      "wgs84Lon": 127.0793,
+    },
+    {
+      "dutyAddr": "서울특별시 광진구 테스트로 2",
+      "dutyEryn": 2,
+      "dutyName": "테스트약국",
+      "dutyTel1": "02-000-0002",
+      "hpid": "A0000002",
+      "wgs84Lat": 37.5411,
+      "wgs84Lon": 127.0801,
+    },
+  ],
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 200 정상: 검색 결과 없음 1`] = `
+{
+  "body": [],
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 400 검색 조건 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "details": "하나 이상의 검색 조건이 필요합니다.",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /medical/search 500 외부 API 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNEXPECTED_ERROR",
+      "message": "예상치 못한 오류가 발생했습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather 200 정상: 날씨와 대기질 1`] = `
+{
+  "body": {
+    "airQuality": {
+      "grade": 42,
+      "message": "보통 수준의 대기질입니다. 민감한 분들은 주의하세요.",
+      "pm10": 35.2,
+      "pm25": 18.4,
+    },
+    "weather": {
+      "humidity": "50",
+      "precipitation": "강수없음",
+      "precipitationType": "0",
+      "skyCondition": "3",
+      "temperature": "3",
+      "windSpeed": "1.8",
+    },
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather 200 정상: 대기질만 실패하면 airQuality가 null 1`] = `
+{
+  "body": {
+    "airQuality": null,
+    "weather": {
+      "humidity": "50",
+      "precipitation": "강수없음",
+      "precipitationType": "0",
+      "skyCondition": "3",
+      "temperature": "3",
+      "windSpeed": "1.8",
+    },
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather 400 필수 쿼리(lat) 누락 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /weather/airquality 200 정상 1`] = `
+{
+  "body": {
+    "coValue": 0.22,
+    "dataTime": "2026-12-01T12:00",
+    "khaiGrade": 42,
+    "khaiValue": null,
+    "no2Value": 0.0115,
+    "o3Value": 0.0296,
+    "pm10Value": 35.2,
+    "pm25Value": 18.4,
+    "so2Value": 0.0013,
+    "source": "Open-Meteo (Units Converted)",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather/airquality 400 쿼리 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /weather/airquality 404 대기질 데이터 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "AIRKOREA_API_ERROR",
+      "message": "대기질 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
+
+exports[`GET /weather/summary 200 정상 1`] = `
+{
+  "body": [
+    {
+      "PTY": "0",
+      "REH": "50",
+      "RN1": "강수없음",
+      "SKY": "3",
+      "T1H": "3",
+      "WSD": "1.8",
+      "fcstTime": "1200",
+    },
+    {
+      "PTY": "0",
+      "REH": "45",
+      "RN1": "강수없음",
+      "SKY": "1",
+      "T1H": "4",
+      "WSD": "2.1",
+      "fcstTime": "1300",
+    },
+  ],
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather/summary 400 쿼리 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`Medical 핸들러 공통 404 핸들러에 없는 routeKey 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
+
+exports[`Weather 핸들러 공통 404 핸들러에 없는 routeKey 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
