@@ -31,8 +31,9 @@ yarn-error.log*
 # VS Code
 .vscode/
 
-# Claude
-CLAUDE.md
+# Claude (팀 공통 CLAUDE.md, .claude/는 커밋한다. 개인 설정만 제외)
+CLAUDE.local.md
+.claude/settings.local.json
 
 # Gemini
 .gemini/

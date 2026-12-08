@@ -1,0 +1,21 @@
+#!/bin/sh
+# 커밋 메시지 양식 검사. 형식: <type>: <한국어 요약> (#이슈번호)
+# 예: fix: logCourseView 호출과 정의 제거 (#37)
+first=$(grep -v '^#' "$1" | sed -n '1p')
+
+case "$first" in
+  "Merge "*|"Revert \""*|"fixup! "*|"squash! "*) exit 0 ;;
+esac
+
+if printf '%s\n' "$first" | grep -Eq '^(feat|fix|refactor|test|docs|chore|build|ci|perf|style|revert): .+ \(#[0-9]+\)$'; then
+  exit 0
+fi
+
+cat >&2 <<MSG
+[팀 하네스] 커밋 메시지 첫 줄이 양식과 다릅니다.
+  지금: $first
+  양식: <type>: <한국어 요약> (#이슈번호)
+  type: feat fix refactor test docs chore build ci perf style revert
+  예:   fix: logCourseView 호출과 정의 제거 (#37)
+MSG
+exit 1

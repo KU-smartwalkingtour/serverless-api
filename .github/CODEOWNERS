@@ -1,0 +1,9 @@
+# 공용·보호 파일의 리뷰 담당. 브랜치 보호에서 "Require review from Code Owners"를 켜야 강제된다.
+/AGENTS.md          @galgalrobot @seungwoo1209
+/CLAUDE.md          @galgalrobot @seungwoo1209
+/.claude/           @galgalrobot @seungwoo1209
+/.githooks/         @galgalrobot @seungwoo1209
+/.github/           @galgalrobot @seungwoo1209
+/sst.config.ts      @galgalrobot @seungwoo1209
+/package.json       @galgalrobot @seungwoo1209
+/src/config/        @galgalrobot @seungwoo1209
