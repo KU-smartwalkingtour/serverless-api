@@ -1,0 +1,10 @@
+#!/bin/sh
+# master/main으로 직접 push하는 것을 막는다. 작업은 이슈 브랜치와 PR로만 들어간다.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main)
+      echo "[팀 하네스] $remote_ref 에 직접 push할 수 없습니다. 이슈 브랜치를 push하고 PR을 여세요." >&2
+      exit 1 ;;
+  esac
+done
+exit 0

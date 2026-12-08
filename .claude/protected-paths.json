@@ -1,0 +1,74 @@
+{
+  "$comment": "팀 공통 보호 목록. .claude/hooks/guard.mjs(Claude 편집 차단)와 .github/scripts/pr-check.mjs(PR 검사)가 함께 읽는다. 이 파일을 바꾸려면 하네스 변경 PR로 팀 합의를 받는다.",
+  "deny": [
+    {
+      "path": ".env",
+      "reason": "비밀값 파일이다. 읽지도 고치지도 않는다. 필요한 변수 이름은 .env.example을 본다."
+    },
+    {
+      "path": ".env.*",
+      "except": [
+        ".env.example"
+      ],
+      "reason": "비밀값 파일이다."
+    },
+    {
+      "path": "CLAUDE.md",
+      "reason": "팀 공통 하네스다. 바꾸려면 하네스 변경 PR을 따로 연다."
+    },
+    {
+      "path": "AGENTS.md",
+      "reason": "팀 공통 하네스(Claude·Codex 공용 규칙)다. 바꾸려면 하네스 변경 PR을 따로 연다."
+    },
+    {
+      "path": ".claude/**",
+      "reason": "팀 공통 하네스다. 개인 설정은 .claude/settings.local.json이나 CLAUDE.local.md에 둔다."
+    },
+    {
+      "path": ".githooks/**",
+      "reason": "커밋 양식 검사 훅이다. 하네스 변경 PR로만 바꾼다."
+    },
+    {
+      "path": ".github/**",
+      "reason": "CI와 배포 워크플로, PR 양식이다. deploy.yml은 production에 배포한다."
+    },
+    {
+      "path": "infra/terraform/**",
+      "reason": "인증서·DNS 등 계정 공통 인프라다. 리팩터링 범위 밖이다."
+    },
+    {
+      "path": "yarn.lock",
+      "reason": "직접 고치지 않는다. yarn add/remove 명령으로만 바뀐다."
+    },
+    {
+      "path": "package-lock.json",
+      "reason": "직접 고치지 않는다. 의존성은 yarn add로 추가한다(배포 워크플로가 yarn을 쓴다)."
+    },
+    {
+      "path": "sst-env.d.ts",
+      "reason": "SST가 생성하는 파일이다."
+    }
+  ],
+  "ask": [
+    {
+      "path": "sst.config.ts",
+      "reason": "모든 Lambda·IAM·라우트가 모인 공용 파일이다. 이슈 #38 #43 #52 #53 #54 #58처럼 이슈가 요구할 때만 고치고, 동시에 두 명이 고치지 않는다."
+    },
+    {
+      "path": "package.json",
+      "reason": "공용 의존성과 스크립트다. 의존성 추가는 이슈가 요구할 때만 한다."
+    },
+    {
+      "path": "src/config/**",
+      "reason": "테이블 이름 등 전체 설정이다. #54(stage별 테이블 주입)에서 바뀐다."
+    },
+    {
+      "path": "scripts/**",
+      "reason": "운영 데이터 적재·수집 스크립트다. 리팩터링 범위 밖이며 실행은 금지다."
+    },
+    {
+      "path": "README.md",
+      "reason": "저장소 소개 문서다. 이슈와 관련 있을 때만 고친다."
+    }
+  ]
+}
