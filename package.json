@@ -4,7 +4,7 @@
   "description": "KU Smart Walking Tour Serverless API",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "jest",
     "start": "node index.js",
     "dev": "sst dev --stage dev",
     "deploy": "sst deploy --stage production",
@@ -54,8 +54,10 @@
   },
   "devDependencies": {
     "@trivago/prettier-plugin-sort-imports": "^5.2.2",
+    "aws-sdk-client-mock": "^4.1.0",
     "esbuild": "^0.24.0",
     "javascript-obfuscator": "^4.1.1",
+    "jest": "^30.5.2",
     "nodemon": "^3.1.10",
     "pino-pretty": "^13.1.3",
     "prettier": "^3.6.2",
@@ -68,5 +70,11 @@
     "@utils": "./utils",
     "@middleware": "./middleware",
     "@config": "./config"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "roots": [
+      "<rootDir>/tests"
+    ]
   }
 }
