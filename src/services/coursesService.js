@@ -2,10 +2,6 @@ const { logger } = require('../utils/logger');
 const { ServerError, ERROR_CODES } = require('../utils/error');
 const { getCourseDetail, getAllCourses } = require('./courseService');
 const { getCourseCoordinates } = require('../utils/course/course-gpx');
-const {
-  getProviderFromCourseId,
-  logCourseView,
-} = require('../utils/course/course-helpers');
 
 async function getHomeCourses(query) {
   const { lat, lon, n } = query;
@@ -48,6 +44,8 @@ async function getCourseList(query) {
   return courses;
 }
 
+// userId: 최근 본 코스 기록은 UserCourseStore.recordRecent로 옮길 예정이라(#55) 인자를 유지한다.
+// 코스 조회는 COURSE_DATA를 읽기만 한다(#37, F1).
 async function getCourse(courseId, userId) {
   logger.info(`Course detail request: courseId=${courseId}`);
 
@@ -57,17 +55,10 @@ async function getCourse(courseId, userId) {
     throw new ServerError(ERROR_CODES.COURSE_NOT_FOUND, 404);
   }
 
-  // Log course view asynchronously
-  if (userId) {
-    const provider = getProviderFromCourseId(courseId);
-    logCourseView(userId, courseId, provider).catch((err) => {
-      logger.error('Course view log failed', { error: err.message });
-    });
-  }
-
   return courseData;
 }
 
+// userId: getCourse와 같은 이유로 유지한다(#55).
 async function getCoordinates(courseId, userId) {
   if (!courseId) {
     throw new ServerError(ERROR_CODES.INVALID_QUERY_PARAMS, 400);
@@ -79,14 +70,6 @@ async function getCoordinates(courseId, userId) {
 
   if (!coordinates) {
     throw new ServerError(ERROR_CODES.COURSE_NOT_FOUND, 404);
-  }
-
-  // Log course view asynchronously
-  if (userId) {
-    const provider = getProviderFromCourseId(courseId);
-    logCourseView(userId, courseId, provider).catch((err) => {
-      logger.error('Course view log failed', { error: err.message });
-    });
   }
 
   return coordinates;
