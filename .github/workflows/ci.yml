@@ -1,0 +1,50 @@
+# PR 테스트 CI (#76)
+# - 워크플로 이름 "CI", job 이름 "test"는 branch protection 필수 검사("CI / test")로 쓴다. 바꾸지 않는다.
+# - 테스트는 AWS 없이 돈다(QR1.3). secrets, AWS 인증, 배포 단계는 넣지 않는다.
+# - PR 양식 검사는 pr-check.yml이 따로 한다.
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# workflow_call로 불리면 github.workflow가 호출한 쪽 이름이 되므로 이름을 고정 문자열로 둔다.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: 의존성 설치
+        run: yarn install --frozen-lockfile
+
+      # 자리: 타입 검사 (#27)
+      # - name: 타입 검사
+      #   run: yarn typecheck
+
+      # 자리: import 규칙·조립 가능 어댑터 검사 (#50)
+      # - name: 의존성 규칙 검사
+      #   run: yarn lint:deps
+
+      # 자리: 포트 계약 테스트 (#41). 별도 스크립트로 나누면 여기서 실행한다.
+      # - name: 계약 테스트
+      #   run: yarn test:contract --ci
+
+      - name: 테스트
+        run: yarn test --ci
