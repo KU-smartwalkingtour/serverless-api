@@ -119,7 +119,35 @@ export default $config({
         `${dynamoDbArns.userCourseTable}/index/*`,
       ],
     };
-    
+
+    // Courses Function 전용 (#38, F3): COURSE_DATA는 읽기만 허용한다.
+    // 다른 테이블 권한은 dynamoDbPermissions와 같다. 함수별 최소 권한 전체 적용은 #53(D3)에서 한다.
+    const coursesDynamoDbPermissions = [
+      {
+        actions: dynamoDbPermissions.actions,
+        resources: [
+          dynamoDbArns.userTable,
+          dynamoDbArns.authDataTable,
+          dynamoDbArns.userCourseTable,
+          `${dynamoDbArns.userTable}/index/*`,
+          `${dynamoDbArns.authDataTable}/index/*`,
+          `${dynamoDbArns.userCourseTable}/index/*`,
+        ],
+      },
+      {
+        actions: [
+          "dynamodb:GetItem",
+          "dynamodb:Query",
+          "dynamodb:Scan",
+          "dynamodb:BatchGetItem",
+        ],
+        resources: [
+          dynamoDbArns.courseDataTable,
+          `${dynamoDbArns.courseDataTable}/index/*`,
+        ],
+      },
+    ];
+
     // ==========================================================================
     // Cognito Permission
     // ==========================================================================
@@ -196,7 +224,7 @@ export default $config({
       handler: "src/functions/courses/index.handler",
       memory: "256 MB" as const,
       timeout: "10 seconds" as const,
-      permissions: [dynamoDbPermissions, s3Permissions],
+      permissions: [...coursesDynamoDbPermissions, s3Permissions],
       environment: coursesEnv,
       nodejs: nodejsConfig,
     });
