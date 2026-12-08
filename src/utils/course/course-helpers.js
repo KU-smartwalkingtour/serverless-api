@@ -1,36 +1,3 @@
-const { PutCommand } = require('@aws-sdk/lib-dynamodb');
-const { docClient, TABLES } = require('../../config/dynamodb');
-const { logger } = require('../logger');
-
-const getProviderFromCourseId = (courseId) => {
-  return courseId.startsWith('seoultrail') ? 'seoultrail' : 'durunubi';
-};
-
-const logCourseView = async (userId, courseId, provider) => {
-  try {
-    const timestamp = new Date().toISOString();
-
-    await docClient.send(
-      new PutCommand({
-        TableName: TABLES.COURSE_DATA,
-        Item: {
-          PK: `USER#${userId}`,
-          SK: `RECENT#${timestamp}#${courseId}`,
-          viewed_at: timestamp,
-          course_id: courseId,
-          provider,
-        },
-      })
-    );
-
-    logger.debug(`Course view logged: userId=${userId}, courseId=${courseId}`);
-  } catch (error) {
-    logger.error(
-      `Course view log failed: userId=${userId}, courseId=${courseId}, error=${error.message}`
-    );
-  }
-};
-
 const formatDuration = (minutes) => {
   if (minutes === null || minutes === undefined) {
     return '';
@@ -61,8 +28,6 @@ const mapDifficulty = (difficulty) => {
 };
 
 module.exports = {
-  getProviderFromCourseId,
-  logCourseView,
   formatDuration,
   mapDifficulty,
 };

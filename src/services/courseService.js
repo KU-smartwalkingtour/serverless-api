@@ -162,32 +162,6 @@ async function unsaveCourse(userId, courseId) {
   }
 }
 
-async function addRecentCourse(userId, courseData) {
-  try {
-    const timestamp = new Date().toISOString();
-
-    const command = new PutCommand({
-      TableName: TABLE_NAME,
-      Item: {
-        PK: `USER#${userId}`,
-        SK: `RECENT#${timestamp}#${courseData.course_id}`,
-        viewed_at: timestamp,
-        course_id: courseData.course_id,
-        course_title: courseData.course_name || courseData.title,
-        thumbnail_url: courseData.thumbnail_url,
-      },
-    });
-
-    await docClient.send(command);
-    logger.info(
-      `[DynamoDB] Recent course added: userId=${userId}, courseId=${courseData.course_id}`
-    );
-  } catch (error) {
-    logger.error('[DynamoDB] addRecentCourse error:', error);
-    throw error;
-  }
-}
-
 async function getRecentCourses(userId) {
   try {
     logger.info(`[DynamoDB] getRecentCourses: userId=${userId}`);
@@ -283,7 +257,6 @@ module.exports = {
   getUserSavedCourses,
   saveCourse,
   unsaveCourse,
-  addRecentCourse,
   getRecentCourses,
   getAllCourses,
 };
