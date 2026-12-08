@@ -41,9 +41,7 @@ const buildEvent = (routeKey, courseId, userId) => ({
   routeKey,
   pathParameters: { courseId },
   queryStringParameters: null,
-  requestContext: userId
-    ? { authorizer: { jwt: { claims: { sub: userId } } } }
-    : {},
+  requestContext: userId ? { authorizer: { jwt: { claims: { sub: userId } } } } : {},
 });
 
 const detailRoute = 'GET /courses/{courseId}';
@@ -80,7 +78,7 @@ beforeEach(() => {
   s3Mock.on(GetObjectCommand).rejects(
     Object.assign(new Error('The specified key does not exist.'), {
       name: 'NoSuchKey',
-    })
+    }),
   );
   s3Mock
     .on(GetObjectCommand, { Key: `gpx_files/${COURSE_ID}.gpx` })
