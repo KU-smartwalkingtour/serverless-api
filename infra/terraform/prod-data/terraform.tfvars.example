@@ -4,8 +4,8 @@
 aws_region  = "ap-northeast-2"
 aws_profile = "ku-swt-prod-admin"
 
-# S3 버킷 이름은 AWS 전역 유일해야 하므로, 충돌 시 ku-swt-production-* 패턴 내에서 재정의한다.
-gpx_bucket_name = "ku-swt-production-gpx"
+# 계정-리전 네임스페이스(account-regional)로 <prefix>-<account_id>-<region>-an 버킷을 생성한다.
+gpx_bucket_prefix = "ku-swt-production-gpx"
 
 enable_pitr                = true
 enable_deletion_protection = true

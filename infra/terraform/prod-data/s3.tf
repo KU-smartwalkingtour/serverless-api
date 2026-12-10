@@ -1,7 +1,17 @@
-# 운영 GPX 저장용 S3 버킷 (DevDeveloper의 ku-swt-production-* Explicit Deny 대상)
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+# 운영 GPX 저장용 S3 버킷 (계정-리전 네임스페이스, DevDeveloper의 ku-swt-production-* Explicit Deny 대상)
 resource "aws_s3_bucket" "gpx" {
-  bucket        = var.gpx_bucket_name
-  force_destroy = false
+  bucket = format(
+    "%s-%s-%s-an",
+    var.gpx_bucket_prefix,
+    data.aws_caller_identity.current.account_id,
+    data.aws_region.current.region,
+  )
+  bucket_namespace = "account-regional"
+  force_destroy    = false
 }
 
 resource "aws_s3_bucket_public_access_block" "gpx" {

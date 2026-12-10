@@ -16,8 +16,8 @@ variable "project_name" {
   default     = "ku-swt"
 }
 
-variable "gpx_bucket_name" {
-  description = "ku-swt 멤버 계정의 운영 GPX S3 버킷 이름 (전역 충돌 시 tfvars에서 ku-swt-production-* 패턴으로 재정의)"
+variable "gpx_bucket_prefix" {
+  description = "ku-swt 멤버 계정의 운영 GPX S3 버킷 접두사 (계정-리전 네임스페이스: <prefix>-<account_id>-<region>-an)"
   type        = string
   default     = "ku-swt-production-gpx"
 }

@@ -43,7 +43,7 @@ terraform apply
 ## 3. `prod-data` 적용: 운영 S3 GPX 버킷 및 DynamoDB 4개 테이블 생성
 
 생성 리소스:
-- S3 버킷: `ku-swt-production-gpx` (전역 충돌 시 `terraform.tfvars`에서 `ku-swt-production-*` 패턴 내 이름으로 변경, `DevDeveloper` Explicit Deny와 일치)
+- S3 버킷: `ku-swt-production-gpx-<account_id>-ap-northeast-2-an` (계정-리전 네임스페이스 `account-regional`, 전역 충돌 없음, `DevDeveloper` Explicit Deny `ku-swt-production-*`와 일치)
   - 퍼블릭 액세스 전체 차단, 버전 관리 활성화, SSE-S3(`AES256`), 90일 경과 이전 버전 및 7일 경과 미완료 멀티파트 정리
 - DynamoDB 4개 테이블 (`PAY_PER_REQUEST`, PITR·삭제 보호·암호화 활성화):
   - `USER_TABLE` (`user_id`, `sort_key`, GSI: `EmailIndex`)
@@ -69,26 +69,27 @@ terraform apply
 
 ```bash
 chmod +x infra/terraform/prod-data/scripts/migrate-s3-gpx.sh
+TARGET_GPX_BUCKET=$(cd infra/terraform/prod-data && terraform output -raw gpx_bucket_name)
 
 # 1) Dry-run (원본 오브젝트 건수·총 크기 확인, 쓰기 없음)
 ./infra/terraform/prod-data/scripts/migrate-s3-gpx.sh \
   --source-profile ku-swt-for-agent \
   --target-profile ku-swt-prod-admin \
-  --target-bucket ku-swt-production-gpx \
+  --target-bucket "$TARGET_GPX_BUCKET" \
   --dry-run
 
 # 2) 실제 복사 + 자동 검증 (로컬 임시 디렉터리 경유)
 ./infra/terraform/prod-data/scripts/migrate-s3-gpx.sh \
   --source-profile ku-swt-for-agent \
   --target-profile ku-swt-prod-admin \
-  --target-bucket ku-swt-production-gpx \
+  --target-bucket "$TARGET_GPX_BUCKET" \
   --execute
 
 # 3) 필요 시 검증만 재실행 (쓰기 없음)
 ./infra/terraform/prod-data/scripts/migrate-s3-gpx.sh \
   --source-profile ku-swt-for-agent \
   --target-profile ku-swt-prod-admin \
-  --target-bucket ku-swt-production-gpx \
+  --target-bucket "$TARGET_GPX_BUCKET" \
   --verify-only
 ```
 
