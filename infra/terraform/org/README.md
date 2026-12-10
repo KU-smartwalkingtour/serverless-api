@@ -54,14 +54,18 @@ terraform apply
 
 Terraform으로 생성된 사용자는 초기 비밀번호가 없으므로, IAM Identity Center 콘솔 → **Users**에서 각 사용자에 대해 **Reset password → 일회용 암호 생성** 또는 **재설정 이메일 발송**으로 초기 비밀번호를 설정한다.
 
-## 팀원 로컬 로그인 설정
+## 팀원 로컬 로그인 설정 및 경계 검증
+
+크로스플랫폼(macOS·Windows·Linux) 온보딩 스크립트로 `~/.aws/config`에 공통 `sso-session`(`ku-swt-sso`)과 프로파일 3개(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)를 한 번에 등록하고 로그인한다. (일반 팀원은 `--without-admin` 옵션 사용)
 
 ```bash
-aws configure sso
-# SSO Start URL, Region(ap-northeast-2), 계정(ku-swt), 역할(DevDeveloper / ProdReadOnly / ProdInfraAdmin) 선택
-aws sso login --profile ku-swt-dev
+node ./scripts/setup-sso-profiles.mjs
+# macOS/Linux에서는 ./scripts/setup-sso-profiles.sh 래퍼도 동일하게 동작
+# 필요 시 권한 경계 검증
+./scripts/verify-sso-boundaries.sh --profile ku-swt-dev
 ```
 
 ## 작업 완료 후 정리
 
-- 기존 계정의 `prod` 데이터 이관과 SSO 로그인이 완료되면 Management 계정의 임시 IAM 사용자와 로컬 `policy.json`을 삭제한다.
+- 기존 계정의 `prod` 데이터 이관과 `production` 안정화가 완료되면 `terraform.tfvars`에서 운영 담당 1명만 `is_prod_admin = true`로 축소해 `terraform apply`를 실행한다.
+- Management 계정의 임시 IAM 사용자와 고객 관리형 정책·로컬 `policy.json`을 삭제한다.
