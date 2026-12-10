@@ -56,11 +56,12 @@ Terraform으로 생성된 사용자는 초기 비밀번호가 없으므로, IAM 
 
 ## 팀원 로컬 로그인 설정 및 경계 검증
 
-대화형 온보딩 스크립트로 `~/.aws/config`에 공통 `sso-session`(`ku-swt-sso`)과 프로파일 3개(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)를 한 번에 등록하고 로그인한다. (일반 팀원은 `--without-admin` 옵션 사용)
+크로스플랫폼(macOS·Windows·Linux) 온보딩 스크립트로 `~/.aws/config`에 공통 `sso-session`(`ku-swt-sso`)과 프로파일 3개(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)를 한 번에 등록하고 로그인한다. (일반 팀원은 `--without-admin` 옵션 사용)
 
 ```bash
-./scripts/setup-sso-profiles.sh
-# 로그인 후 권한 경계 검증
+node ./scripts/setup-sso-profiles.mjs
+# macOS/Linux에서는 ./scripts/setup-sso-profiles.sh 래퍼도 동일하게 동작
+# 필요 시 권한 경계 검증
 ./scripts/verify-sso-boundaries.sh --profile ku-swt-dev
 ```
 

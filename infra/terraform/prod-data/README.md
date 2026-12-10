@@ -12,7 +12,7 @@
 각 팀원이 온보딩 스크립트로 로컬 SSO 프로파일(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)을 등록·로그인한 뒤 읽기 전용 검증 스크립트를 실행한다.
 
 ```bash
-./infra/terraform/org/scripts/setup-sso-profiles.sh
+node infra/terraform/org/scripts/setup-sso-profiles.mjs
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-dev
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-prod-ro
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-prod-admin
