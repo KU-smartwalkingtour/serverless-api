@@ -1,0 +1,47 @@
+# 이 파일을 terraform.tfvars로 복사해 실제 값을 채운다.
+# terraform.tfvars는 infra/terraform/.gitignore에 의해 커밋에서 제외된다.
+
+aws_region = "ap-northeast-2"
+
+# Management 계정 작업용 프로파일 (설정 시 AWS_PROFILE 환경 변수보다 우선)
+# aws login(login_session) 프로파일에서 Terraform 자격 증명 오류가 나면:
+#   1) ~/.aws/config에 아래 브리지 프로파일 추가 후 aws_profile = "ku-swt-for-agent-tf"로 변경
+#      [profile ku-swt-for-agent-tf]
+#      credential_process = aws configure export-credentials --profile ku-swt-for-agent --format process
+#      region = ap-northeast-2
+#   2) 또는 아래 aws_profile을 주석 처리하고 셸에서 실행:
+#      eval "$(aws configure export-credentials --profile ku-swt-for-agent --format env)"
+aws_profile = "ku-swt-for-agent"
+
+# 다른 AWS 계정과 중복되지 않는 고유 이메일 주소
+member_account_email = "example+ku-swt@example.com"
+
+# 1차 apply(Organization·멤버 계정·SCP)에서는 false 유지
+# Management 계정(ap-northeast-2)에서 IAM Identity Center 활성화 후 true로 변경해 2차 apply 실행
+enable_sso = false
+
+assign_prod_readonly_to_developers = true
+
+sso_users = {
+  "member-a" = {
+    display_name  = "Member A"
+    given_name    = "A"
+    family_name   = "Member"
+    email         = "member-a@example.com"
+    is_prod_admin = true
+  }
+  "member-b" = {
+    display_name  = "Member B"
+    given_name    = "B"
+    family_name   = "Member"
+    email         = "member-b@example.com"
+    is_prod_admin = false
+  }
+  "member-c" = {
+    display_name  = "Member C"
+    given_name    = "C"
+    family_name   = "Member"
+    email         = "member-c@example.com"
+    is_prod_admin = false
+  }
+}
