@@ -9,10 +9,10 @@
 
 ## 1. 사전 검증: 팀원 전원 SSO 권한 경계 확인
 
-각 팀원이 로컬에서 `aws configure sso` 및 `aws sso login`으로 프로파일(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)을 설정한 뒤 읽기 전용 검증 스크립트를 실행한다.
+각 팀원이 온보딩 스크립트로 로컬 SSO 프로파일(`ku-swt-dev`, `ku-swt-prod-ro`, `ku-swt-prod-admin`)을 등록·로그인한 뒤 읽기 전용 검증 스크립트를 실행한다.
 
 ```bash
-chmod +x infra/terraform/org/scripts/verify-sso-boundaries.sh
+./infra/terraform/org/scripts/setup-sso-profiles.sh
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-dev
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-prod-ro
 ./infra/terraform/org/scripts/verify-sso-boundaries.sh --profile ku-swt-prod-admin
