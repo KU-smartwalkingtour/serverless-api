@@ -105,32 +105,24 @@ describe('GET /weather (통합)', () => {
   });
 
   test('lat 누락 → 400', async () => {
-    expect(
-      await invoke(weatherHandler, 'GET /weather', { lon: '127.077' })
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather', { lon: '127.077' })).toMatchSnapshot();
   });
 });
 
 describe('GET /weather/summary', () => {
   test('성공: 시각별로 묶은 예보 배열', async () => {
     routeAxios(kmaOk);
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('격자 변환 네트워크 오류 → 500 KMA_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: networkError('timeout of 0ms') });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('격자 변환 응답 형식 오류 → 500 KMA_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: '#START7777\n' });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('예보 resultCode 03 → 400 WEATHER_API_ERROR', async () => {
@@ -138,16 +130,12 @@ describe('GET /weather/summary', () => {
       [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
     });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('예보 응답 header 없음 → 500 WEATHER_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: f.kmaGridText, [f.KMA_FCST_URL]: {} });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('예보 HTTP 오류 → 500 WEATHER_API_ERROR', async () => {
@@ -155,9 +143,7 @@ describe('GET /weather/summary', () => {
       [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: httpError(502, 'Bad Gateway'),
     });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/summary', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('45분 이후에는 같은 시각을 base_time으로 쓴다', async () => {
@@ -172,39 +158,29 @@ describe('GET /weather/summary', () => {
 describe('GET /weather/airquality', () => {
   test('성공: 단위 변환된 대기질', async () => {
     routeAxios({ [f.OPEN_METEO_URL]: f.openMeteoOk });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/airquality', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
   test('hourly 없음 → 404 AIRKOREA_API_ERROR', async () => {
     routeAxios({ [f.OPEN_METEO_URL]: f.openMeteoNoHourly });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/airquality', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
   test('time 빈 배열 → 404', async () => {
     routeAxios({ [f.OPEN_METEO_URL]: { hourly: { time: [] } } });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/airquality', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
   test('HTTP 429 → 429 AIRKOREA_API_ERROR', async () => {
     routeAxios({
       [f.OPEN_METEO_URL]: httpError(429, { reason: 'Too many requests' }),
     });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/airquality', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
   test('네트워크 오류 → 500 AIRKOREA_API_ERROR', async () => {
     routeAxios({ [f.OPEN_METEO_URL]: networkError() });
-    expect(
-      await invoke(weatherHandler, 'GET /weather/airquality', Q)
-    ).toMatchSnapshot();
+    expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 });
 
@@ -219,9 +195,7 @@ describe('GET /medical/search', () => {
 
   test('성공: 목록 그대로 반환, 기본 pageNo·numOfRows', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse([f.nmcItem(1), f.nmcItem(2)]) });
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('모든 문서화 파라미터 전달', async () => {
@@ -243,48 +217,34 @@ describe('GET /medical/search', () => {
 
   test('결과 1건(객체) → 배열', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(f.nmcItem(1)) });
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('결과 없음 → 빈 배열', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(undefined) });
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('resultCode 오류 → 빈 배열 (#64에서 503으로 바꿀 예정)', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(undefined, '30') });
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('HTTP 오류 → 500 UNEXPECTED_ERROR', async () => {
     routeAxios({ [f.NMC_URL]: httpError(500, 'err') });
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('환경 변수 없음 → 500 UNEXPECTED_ERROR', async () => {
     delete process.env.NMC_HOSPITAL_KEY;
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
   test('검색 조건 없음 → 400', async () => {
-    expect(
-      await invoke(medicalHandler, 'GET /medical/search', {})
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/search', {})).toMatchSnapshot();
   });
 
   test('없는 Route → 404', async () => {
-    expect(
-      await invoke(medicalHandler, 'GET /medical/x', S)
-    ).toMatchSnapshot();
+    expect(await invoke(medicalHandler, 'GET /medical/x', S)).toMatchSnapshot();
   });
 });

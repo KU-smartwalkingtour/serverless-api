@@ -3,8 +3,7 @@
  * 실제 API 문서의 응답 모양을 따르되 값은 테스트용이다. 실제 호출 결과가 아니다.
  */
 
-const KMA_GRID_URL =
-  'https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat';
+const KMA_GRID_URL = 'https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat';
 const KMA_FCST_URL =
   'https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst';
 const OPEN_METEO_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
