@@ -1,0 +1,844 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`GET /medical/search HTTP 오류 → 500 UNEXPECTED_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNEXPECTED_ERROR",
+      "message": "예상치 못한 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /medical/search resultCode 오류 → 빈 배열 (#64에서 503으로 바꿀 예정) 1`] = `
+{
+  "body": [],
+  "calls": [
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 검색 조건 없음 → 400 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "details": "하나 이상의 검색 조건이 필요합니다.",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [],
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /medical/search 결과 1건(객체) → 배열 1`] = `
+{
+  "body": [
+    {
+      "dutyAddr": "서울특별시 광진구 능동로 1",
+      "dutyDiv": "B",
+      "dutyDivNam": "병원",
+      "dutyEmcls": "G099",
+      "dutyEmclsName": "응급의료기관 이외",
+      "dutyEryn": 2,
+      "dutyName": "테스트병원1",
+      "dutyTel1": "02-000-0001",
+      "dutyTime1c": 1800,
+      "dutyTime1s": "0900",
+      "dutyTime6c": "1300",
+      "dutyTime6s": "0900",
+      "hpid": "A110001",
+      "postCdn1": 50,
+      "postCdn2": 29,
+      "rnum": 1,
+      "wgs84Lat": 37.541999999999994,
+      "wgs84Lon": 127.078,
+    },
+  ],
+  "calls": [
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 결과 없음 → 빈 배열 1`] = `
+{
+  "body": [],
+  "calls": [
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 모든 문서화 파라미터 전달 1`] = `
+[
+  {
+    "params": {
+      "ORD": "NAME",
+      "Q0": "서울특별시",
+      "Q1": "광진구",
+      "QD": "D001",
+      "QN": "테스트",
+      "QT": "1",
+      "QZ": "B",
+      "ServiceKey": "test-nmc-key",
+      "numOfRows": "5",
+      "pageNo": "2",
+    },
+    "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+  },
+]
+`;
+
+exports[`GET /medical/search 성공: 목록 그대로 반환, 기본 pageNo·numOfRows 1`] = `
+{
+  "body": [
+    {
+      "dutyAddr": "서울특별시 광진구 능동로 1",
+      "dutyDiv": "B",
+      "dutyDivNam": "병원",
+      "dutyEmcls": "G099",
+      "dutyEmclsName": "응급의료기관 이외",
+      "dutyEryn": 2,
+      "dutyName": "테스트병원1",
+      "dutyTel1": "02-000-0001",
+      "dutyTime1c": 1800,
+      "dutyTime1s": "0900",
+      "dutyTime6c": "1300",
+      "dutyTime6s": "0900",
+      "hpid": "A110001",
+      "postCdn1": 50,
+      "postCdn2": 29,
+      "rnum": 1,
+      "wgs84Lat": 37.541999999999994,
+      "wgs84Lon": 127.078,
+    },
+    {
+      "dutyAddr": "서울특별시 광진구 능동로 2",
+      "dutyDiv": "B",
+      "dutyDivNam": "병원",
+      "dutyEmcls": "G099",
+      "dutyEmclsName": "응급의료기관 이외",
+      "dutyEryn": 2,
+      "dutyName": "테스트병원2",
+      "dutyTel1": "02-000-0002",
+      "dutyTime1c": 1800,
+      "dutyTime1s": "0900",
+      "dutyTime6c": "1300",
+      "dutyTime6s": "0900",
+      "hpid": "A110002",
+      "postCdn1": 50,
+      "postCdn2": 29,
+      "rnum": 2,
+      "wgs84Lat": 37.543,
+      "wgs84Lon": 127.079,
+    },
+  ],
+  "calls": [
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /medical/search 없는 Route → 404 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [],
+  "statusCode": 404,
+}
+`;
+
+exports[`GET /medical/search 환경 변수 없음 → 500 UNEXPECTED_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNEXPECTED_ERROR",
+      "message": "예상치 못한 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather (통합) lat 누락 → 400 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_QUERY_PARAMS",
+      "message": "쿼리 파라미터가 유효하지 않습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [],
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /weather (통합) 날씨 성공, 대기질 hourly 없음 → airQuality null 1`] = `
+{
+  "body": {
+    "airQuality": null,
+    "weather": {
+      "humidity": "60",
+      "precipitation": "강수없음",
+      "precipitationType": "0",
+      "skyCondition": "1",
+      "temperature": "0",
+      "windSpeed": "2",
+    },
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 → 200, weather null 1`] = `
+{
+  "body": {
+    "airQuality": {
+      "grade": 2,
+      "message": "보통 수준의 대기질입니다. 민감한 분들은 주의하세요.",
+      "pm10": 31.4,
+      "pm25": 18.2,
+    },
+    "weather": null,
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather (통합) 날씨·대기질 모두 성공 1`] = `
+{
+  "body": {
+    "airQuality": {
+      "grade": 2,
+      "message": "보통 수준의 대기질입니다. 민감한 분들은 주의하세요.",
+      "pm10": 31.4,
+      "pm25": 18.2,
+    },
+    "weather": {
+      "humidity": "60",
+      "precipitation": "강수없음",
+      "precipitationType": "0",
+      "skyCondition": "1",
+      "temperature": "0",
+      "windSpeed": "2",
+    },
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather (통합) 대기질 등급별 메시지 (등급 4) 1`] = `
+{
+  "grade": 4,
+  "message": "매우 나쁨 수준의 대기질입니다. 외출을 삼가세요.",
+  "pm10": 31.4,
+  "pm25": 18.2,
+}
+`;
+
+exports[`GET /weather (통합) 둘 다 실패 → 500 WEATHER_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "WEATHER_API_ERROR",
+      "message": "날씨 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather/airquality HTTP 429 → 429 AIRKOREA_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "AIRKOREA_API_ERROR",
+      "details": {
+        "message": "Open-Meteo API Error: Too many requests",
+      },
+      "message": "대기질 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+  ],
+  "statusCode": 429,
+}
+`;
+
+exports[`GET /weather/airquality hourly 없음 → 404 AIRKOREA_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "AIRKOREA_API_ERROR",
+      "message": "대기질 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+  ],
+  "statusCode": 404,
+}
+`;
+
+exports[`GET /weather/airquality time 빈 배열 → 404 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "AIRKOREA_API_ERROR",
+      "message": "대기질 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+  ],
+  "statusCode": 404,
+}
+`;
+
+exports[`GET /weather/airquality 네트워크 오류 → 500 AIRKOREA_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "AIRKOREA_API_ERROR",
+      "details": {
+        "message": "socket hang up",
+      },
+      "message": "대기질 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather/airquality 성공: 단위 변환된 대기질 1`] = `
+{
+  "body": {
+    "coValue": 0.25,
+    "dataTime": "2026-12-10T00:00",
+    "khaiGrade": 2,
+    "khaiValue": null,
+    "no2Value": 0.0221,
+    "o3Value": 0.0112,
+    "pm10Value": 31.4,
+    "pm25Value": 18.2,
+    "so2Value": 0.0023,
+    "source": "Open-Meteo (Units Converted)",
+  },
+  "calls": [
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather/summary 45분 이후에는 같은 시각을 base_time으로 쓴다 1`] = `
+[
+  {
+    "params": {
+      "authKey": "test-kma-key",
+      "help": 0,
+      "lat": "37.541",
+      "lon": "127.077",
+    },
+    "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+  },
+  {
+    "params": {
+      "authKey": "test-kma-key",
+      "base_date": "20261210",
+      "base_time": "2100",
+      "dataType": "JSON",
+      "numOfRows": 1000,
+      "nx": 62,
+      "ny": 126,
+      "pageNo": 1,
+    },
+    "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+  },
+]
+`;
+
+exports[`GET /weather/summary 격자 변환 네트워크 오류 → 500 KMA_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "KMA_API_ERROR",
+      "details": {
+        "message": "timeout of 0ms",
+      },
+      "message": "기상청 API 호출 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather/summary 격자 변환 응답 형식 오류 → 500 KMA_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "KMA_API_ERROR",
+      "details": {
+        "message": "Invalid response format from NX/NY conversion API",
+      },
+      "message": "기상청 API 호출 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather/summary 성공: 시각별로 묶은 예보 배열 1`] = `
+{
+  "body": [
+    {
+      "PTY": "0",
+      "REH": "60",
+      "RN1": "강수없음",
+      "SKY": "1",
+      "T1H": "0",
+      "UUU": "-1.2",
+      "VEC": "330",
+      "VVV": "2.1",
+      "WSD": "2",
+      "fcstTime": "2100",
+    },
+    {
+      "LGT": "0",
+      "PTY": "1",
+      "REH": "85",
+      "RN1": "1.0mm",
+      "SKY": "4",
+      "T1H": "-1",
+      "UUU": "0.8",
+      "VEC": "120",
+      "VVV": "-0.4",
+      "WSD": "1",
+      "fcstTime": "2200",
+    },
+  ],
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /weather/summary 예보 HTTP 오류 → 500 WEATHER_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "WEATHER_API_ERROR",
+      "details": {
+        "message": "Failed to fetch weather summary",
+      },
+      "message": "날씨 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`GET /weather/summary 예보 resultCode 03 → 400 WEATHER_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "WEATHER_API_ERROR",
+      "details": {
+        "message": "Weather API error: NO_DATA",
+      },
+      "message": "날씨 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 400,
+}
+`;
+
+exports[`GET /weather/summary 예보 응답 header 없음 → 500 WEATHER_API_ERROR 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "WEATHER_API_ERROR",
+      "details": {
+        "message": "Invalid response format from Weather API",
+      },
+      "message": "날씨 데이터를 조회하는 중 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
+    },
+  ],
+  "statusCode": 500,
+}
+`;
+
+exports[`Weather 핸들러 기타 없는 Route → 404 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
+  "calls": [],
+  "statusCode": 404,
+}
+`;
