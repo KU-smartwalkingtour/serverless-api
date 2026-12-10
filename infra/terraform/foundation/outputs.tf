@@ -3,19 +3,24 @@ output "monthly_budget_name" {
   value       = var.enable_budget ? aws_budgets_budget.monthly_cost[0].name : null
 }
 
+output "route53_zone_id" {
+  description = "생성된 Route 53 퍼블릭 호스팅 존 ID"
+  value       = var.create_route53_zone ? aws_route53_zone.this[0].zone_id : null
+}
+
+output "route53_name_servers" {
+  description = "도메인 등록 기관에 위임 등록할 Route 53 네임서버(NS) 4개"
+  value       = var.create_route53_zone ? aws_route53_zone.this[0].name_servers : []
+}
+
 output "acm_regional_certificate_arn" {
   description = "ap-northeast-2 API Gateway용 ACM 인증서 ARN"
   value       = var.enable_domain_resources ? aws_acm_certificate.api_smartwalkingtour_site[0].arn : null
 }
 
-output "acm_cloudfront_certificate_arn" {
-  description = "us-east-1 CloudFront용 ACM 인증서 ARN"
-  value       = var.enable_domain_resources ? aws_acm_certificate.api_cloudfront[0].arn : null
-}
-
 output "acm_dns_validation_records" {
   description = "외부 DNS 또는 Management 계정 Route 53에 등록할 ACM 검증 레코드 목록"
-  value       = var.enable_domain_resources ? values(local.acm_merged_dvos) : []
+  value       = var.enable_domain_resources ? values(local.acm_dvos) : []
 }
 
 output "ses_domain_identity_arn" {

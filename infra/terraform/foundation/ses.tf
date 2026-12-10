@@ -16,7 +16,7 @@ resource "aws_route53_record" "ses_verification" {
   count = var.enable_domain_resources && var.manage_route53_records ? 1 : 0
 
   allow_overwrite = true
-  zone_id         = data.aws_route53_zone.smartwalkingtour_site[0].zone_id
+  zone_id         = local.route53_zone_id
   name            = "_amazonses.${var.domain_name}"
   type            = "TXT"
   ttl             = 600
@@ -27,7 +27,7 @@ resource "aws_route53_record" "ses_dkim" {
   count = var.enable_domain_resources && var.manage_route53_records ? 3 : 0
 
   allow_overwrite = true
-  zone_id         = data.aws_route53_zone.smartwalkingtour_site[0].zone_id
+  zone_id         = local.route53_zone_id
   name            = "${aws_ses_domain_dkim.this[0].dkim_tokens[count.index]}._domainkey.${var.domain_name}"
   type            = "CNAME"
   ttl             = 600

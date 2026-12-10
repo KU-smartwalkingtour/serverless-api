@@ -11,12 +11,11 @@ budget_alert_emails = [
   "ops@example.com",
 ]
 
-# 커스텀 도메인 ACM(ap-northeast-2, us-east-1) 및 SES 도메인
-# 도메인이 만료된 상태에서는 false를 유지하고, 도메인 갱신 또는 신규 도메인 확정 후 true로 전환한다.
+# Route 53 퍼블릭 호스팅 존 및 커스텀 도메인 ACM(ap-northeast-2)·SES 도메인
+# 1단계: create_route53_zone = true, enable_domain_resources = false로 apply 후 route53_name_servers를 도메인 등록 기관에 등록
+# 2단계: NS 전파 확인 후 enable_domain_resources = true, manage_route53_records = true로 전환해 apply
+create_route53_zone     = false
 enable_domain_resources = false
 domain_name             = "ku-smartwalkingtour.site"
 api_subdomain           = "api"
-
-# Route 53 Hosted Zone이 ku-swt 멤버 계정 내부에 있을 때만 true로 설정한다.
-# 외부 DNS 또는 Management 계정 Route 53을 사용할 때는 false를 유지하고 output의 레코드를 등록한다.
-manage_route53_records = false
+manage_route53_records  = false

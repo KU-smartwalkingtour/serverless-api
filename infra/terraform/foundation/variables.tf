@@ -39,8 +39,14 @@ variable "budget_alert_emails" {
 }
 
 # ==============================================================================
-# Domain / ACM / SES (도메인 갱신 또는 신규 도메인 확정 시 활성화)
+# Domain / Route 53 / ACM / SES
 # ==============================================================================
+
+variable "create_route53_zone" {
+  description = "ku-swt 멤버 계정 내에 domain_name 퍼블릭 Route 53 호스팅 존을 생성할지 여부"
+  type        = bool
+  default     = false
+}
 
 variable "enable_domain_resources" {
   description = "커스텀 도메인 ACM 인증서 및 SES 도메인 리소스 생성 여부 (도메인 활성화 전에는 false 유지)"

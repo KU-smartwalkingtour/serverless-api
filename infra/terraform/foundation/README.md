@@ -5,7 +5,8 @@
 ## 관리 리소스
 
 - **AWS Budgets (`budgets.tf`)**: 월 비용 상한(기본 `$10`), 실적 50%·80%·100% 및 예측 100% 이메일 알림
-- **ACM 인증서 (`certificate.tf`)**: `ap-northeast-2`(API Gateway 리전 도메인용) 및 `us-east-1`(CloudFront용) 인증서 — `enable_domain_resources = true`일 때 생성
+- **Route 53 호스팅 존 (`dns.tf`)**: `domain_name` 퍼블릭 호스팅 존 및 네임서버(`route53_name_servers`) 출력 — `create_route53_zone = true`일 때 생성
+- **ACM 인증서 (`certificate.tf`)**: `ap-northeast-2`(API Gateway 리전 도메인용) 인증서 — `enable_domain_resources = true`일 때 생성
 - **SES 도메인 (`ses.tf`)**: 발신 도메인 자격 증명 및 DKIM 3개 토큰 — `enable_domain_resources = true`일 때 생성
 - **추후 확장 (`#83`)**: GitHub Actions OIDC Provider 및 배포용 IAM Role 3개
 
