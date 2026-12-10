@@ -100,6 +100,7 @@ INCLUDE_ADMIN="$INCLUDE_ADMIN" \
 CONFIG_FILE="$CONFIG_FILE" \
 node -e '
 const fs = require("node:fs");
+const path = require("node:path");
 
 const configFile = process.env.CONFIG_FILE;
 const sessionName = process.env.SSO_SESSION_NAME;
@@ -107,6 +108,8 @@ const startUrl = process.env.SSO_START_URL;
 const region = process.env.SSO_REGION;
 const accountId = process.env.SSO_ACCOUNT_ID;
 const includeAdmin = process.env.INCLUDE_ADMIN === "true";
+
+const normalizeHeader = (h) => h.trim().replace(/\s+/g, " ");
 
 const desiredSections = new Map([
   [
@@ -163,9 +166,9 @@ const sections = [];
 let current = null;
 
 for (const line of lines) {
-  const headerMatch = line.match(/^\s*(\[[^\]]+\])\s*$/);
+  const headerMatch = line.match(/^\s*(\[[^\]]+\])(?:\s*(?:[#;].*)?)?$/);
   if (headerMatch) {
-    current = { header: headerMatch[1].trim(), lines: [line] };
+    current = { header: normalizeHeader(headerMatch[1]), lines: [line] };
     sections.push(current);
   } else if (current) {
     current.lines.push(line);
@@ -208,7 +211,17 @@ for (const [header, secLines] of desiredSections.entries()) {
 }
 
 const output = outBlocks.join("\n\n") + "\n";
-fs.writeFileSync(configFile, output, { mode: 0o600 });
+const targetPath = fs.existsSync(configFile) ? fs.realpathSync(configFile) : configFile;
+const tmpPath = path.join(path.dirname(targetPath), `.aws-config.tmp.${process.pid}.${Date.now()}`);
+try {
+  fs.writeFileSync(tmpPath, output, { mode: 0o600 });
+  fs.renameSync(tmpPath, targetPath);
+} catch (err) {
+  try {
+    fs.rmSync(tmpPath, { force: true });
+  } catch {}
+  throw err;
+}
 '
 
 chmod 600 "$CONFIG_FILE" 2>/dev/null || true
