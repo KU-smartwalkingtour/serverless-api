@@ -2,6 +2,7 @@ const axios = require('axios');
 const { ERROR_CODES } = require('../../../../src/utils/error');
 const { logger } = require('../../../../src/utils/logger');
 const { ProviderUnavailable } = require('../../ports/ProviderUnavailable');
+const { requestConfig } = require('../requestOptions');
 
 /**
  * 국립중앙의료원 병·의원 목록정보 어댑터 (MedicalFacilityProvider).
@@ -76,12 +77,13 @@ const toMedicalFacility = (item) => {
   return facility;
 };
 
-const unavailable = (cause) =>
+const unavailable = (cause, reason) =>
   // 기존 응답은 500 UNEXPECTED_ERROR였다. 503과 출처 상태는 #64에서 바꾼다.
   new ProviderUnavailable('medical', {
     code: ERROR_CODES.UNEXPECTED_ERROR,
     statusCode: 500,
     cause,
+    reason,
   });
 
 class NmcAdapter {
@@ -96,14 +98,15 @@ class NmcAdapter {
 
   /**
    * @param {import('../../ports').MedicalFacilityQuery} query
+   * @param {import('../../ports').ProviderCallOptions} [options]
    * @returns {Promise<import('../../ports').MedicalFacility[]>}
    */
-  async search(query) {
+  async search(query, options = {}) {
     if (!this.endpoint || !this.serviceKey) {
       logger.error(
         'Medical API error: NMC_HOSPITAL_ENDPOINT and NMC_HOSPITAL_KEY must be configured',
       );
-      throw unavailable();
+      throw unavailable(undefined, 'config');
     }
 
     const params = toParams(query, this.serviceKey);
@@ -116,9 +119,10 @@ class NmcAdapter {
       }),
     });
 
+    const config = requestConfig('medical', params, options);
     let result;
     try {
-      result = (await this.http.get(url, { params })).data;
+      result = (await this.http.get(url, config)).data;
     } catch (error) {
       if (error.response) {
         logger.error('NMC API HTTP error', {

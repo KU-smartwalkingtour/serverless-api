@@ -21,6 +21,17 @@ exports[`GET /medical/search HTTP 오류 → 500 UNEXPECTED_ERROR 1`] = `
       },
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
+    {
+      "params": {
+        "Q0": "서울특별시",
+        "Q1": "광진구",
+        "QD": "D001",
+        "ServiceKey": "test-nmc-key",
+        "numOfRows": 10,
+        "pageNo": 1,
+      },
+      "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
+    },
   ],
   "statusCode": 500,
 }
@@ -428,6 +439,24 @@ exports[`GET /weather (통합) 둘 다 실패 → 500 WEATHER_API_ERROR 1`] = `
     },
     {
       "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
         "authKey": "test-kma-key",
         "help": 0,
         "lat": "37.541",
@@ -537,6 +566,15 @@ exports[`GET /weather/airquality 네트워크 오류 → 500 AIRKOREA_API_ERROR 
       },
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
     },
+    {
+      "params": {
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,european_aqi",
+        "latitude": "37.541",
+        "longitude": "127.077",
+        "timezone": "Asia/Seoul",
+      },
+      "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
+    },
   ],
   "statusCode": 500,
 }
@@ -611,6 +649,15 @@ exports[`GET /weather/summary 격자 변환 네트워크 오류 → 500 KMA_API_
     "timestamp": "<timestamp>",
   },
   "calls": [
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
     {
       "params": {
         "authKey": "test-kma-key",
@@ -730,6 +777,28 @@ exports[`GET /weather/summary 예보 HTTP 오류 → 500 WEATHER_API_ERROR 1`] =
         "lon": "127.077",
       },
       "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "help": 0,
+        "lat": "37.541",
+        "lon": "127.077",
+      },
+      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+    },
+    {
+      "params": {
+        "authKey": "test-kma-key",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
+      },
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
     {
       "params": {

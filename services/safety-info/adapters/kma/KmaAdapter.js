@@ -2,6 +2,7 @@ const axios = require('axios');
 const { ERROR_CODES } = require('../../../../src/utils/error');
 const { logger } = require('../../../../src/utils/logger');
 const { ProviderUnavailable } = require('../../ports/ProviderUnavailable');
+const { requestConfig } = require('../requestOptions');
 
 /**
  * 기상청 API허브 초단기예보 어댑터 (WeatherProvider).
@@ -71,9 +72,14 @@ class KmaAdapter {
     this.now = now;
   }
 
-  /** @returns {Promise<import('../../ports').ForecastSlot[]>} */
-  async getForecast({ lon, lat }) {
-    const { nx, ny } = await this.toGrid(lon, lat);
+  /**
+   * 격자 변환과 예보 조회가 같은 요청 기한(options.deadlineAt)을 나눠 쓴다.
+   * @param {import('../../ports').Location} location
+   * @param {import('../../ports').ProviderCallOptions} [options]
+   * @returns {Promise<import('../../ports').ForecastSlot[]>}
+   */
+  async getForecast({ lon, lat }, options = {}) {
+    const { nx, ny } = await this.toGrid(lon, lat, options);
     const { base_date, base_time } = forecastBaseTime(this.now());
     logger.debug(`API params: base_date=${base_date}, base_time=${base_time}`);
 
@@ -88,8 +94,9 @@ class KmaAdapter {
       authKey: this.authKey,
     };
 
+    const config = requestConfig('weather', params, options);
     try {
-      const response = await this.http.get(FORECAST_URL, { params });
+      const response = await this.http.get(FORECAST_URL, config);
 
       if (!response.data?.response?.header) {
         throw unavailable(ERROR_CODES.WEATHER_API_ERROR, 500, {
@@ -120,17 +127,16 @@ class KmaAdapter {
   }
 
   /** WGS84 좌표 → 기상청 격자 */
-  async toGrid(lon, lat) {
+  async toGrid(lon, lat, options = {}) {
     if (!this.authKey) {
       throw unavailable(ERROR_CODES.KMA_API_ERROR, 500, {
         reason: 'KMA_API_KEY environment variable is not configured',
       });
     }
 
+    const config = requestConfig('weather', { lon, lat, help: 0, authKey: this.authKey }, options);
     try {
-      const response = await this.http.get(GRID_URL, {
-        params: { lon, lat, help: 0, authKey: this.authKey },
-      });
+      const response = await this.http.get(GRID_URL, config);
 
       const data = response.data;
       if (typeof data === 'object' && data !== null && data.result) {

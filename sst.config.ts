@@ -98,6 +98,29 @@ export default $config({
       userCourseTable: tables.userCourse.arn,
     };
 
+    // 외부 정보 캐시 (#63, D15). 운영 테이블은 Terraform 관리 대상이라 아직 없다.
+    // production에서는 테이블·환경 변수·권한을 두지 않아 캐시 없이 기한·재시도·차단만 동작한다.
+    const safetyCacheTable = isProd
+      ? null
+      : new sst.aws.Dynamo("SafetyCacheTable", {
+          fields: { cache_key: "string" },
+          primaryIndex: { hashKey: "cache_key" },
+          ttl: "ttl",
+          transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
+        });
+    const safetyCacheEnv = safetyCacheTable
+      ? { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name }
+      : {};
+    // Weather, Medical만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
+    const safetyCachePermissions = safetyCacheTable
+      ? [
+          {
+            actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
+            resources: [safetyCacheTable.arn],
+          },
+        ]
+      : [];
+
     const productionGpxBucketName = process.env.GPX_BUCKET_NAME ||
       (accountId
         ? `ku-swt-production-gpx-${accountId}-ap-northeast-2-an`
@@ -157,6 +180,7 @@ export default $config({
       ...commonEnv,
       KMA_API_KEY: process.env.KMA_API_KEY!,
       AIRKOREA_API_KEY: process.env.AIRKOREA_API_KEY!,
+      ...safetyCacheEnv,
     };
 
     const coursesEnv = {
@@ -172,6 +196,7 @@ export default $config({
         process.env.NMC_HOSPITAL_ENDPOINT ||
         "http://apis.data.go.kr/B551182/hospInfoServicev2",
       NMC_HOSPITAL_KEY: process.env.NMC_HOSPITAL_KEY!,
+      ...safetyCacheEnv,
     };
 
     // ==========================================================================
@@ -298,7 +323,7 @@ export default $config({
       handler: "src/functions/weather/index.handler",
       memory: "256 MB" as const,
       timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions],
+      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: weatherEnv,
       nodejs: nodejsConfig,
     });
@@ -328,7 +353,7 @@ export default $config({
       handler: "src/functions/medical/index.handler",
       memory: "256 MB" as const,
       timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions],
+      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: medicalEnv,
       nodejs: nodejsConfig,
     });

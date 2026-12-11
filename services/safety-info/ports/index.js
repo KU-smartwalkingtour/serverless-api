@@ -16,6 +16,14 @@
  */
 
 /**
+ * 모든 Provider 메서드의 두 번째 인자(선택). 래퍼가 채워 넘긴다.
+ * 어댑터는 외부 호출의 timeout을 deadlineAt까지 남은 시간으로 정하고, signal이 끊기면 호출을 멈춘다.
+ * @typedef {Object} ProviderCallOptions
+ * @property {number} [deadlineAt] 요청 기한 (epoch ms)
+ * @property {AbortSignal} [signal]
+ */
+
+/**
  * 한 시각의 초단기 예보. 값은 제공자가 준 문자열 그대로다. 제공자가 주지 않은 항목은 없다(undefined).
  * @typedef {Object} ForecastSlot
  * @property {string} time               예보 시각 HHmm

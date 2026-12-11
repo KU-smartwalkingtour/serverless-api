@@ -43,9 +43,11 @@ function expectResourceBindings({ functions, outputs }, prefix, bucket) {
       COURSE_DATA_TABLE_NAME: outputs.tables.courseData,
       USER_COURSE_TABLE_NAME: outputs.tables.userCourse,
     });
+    // SAFETY_CACHE 권한(#63)은 tests/infra/safety-cache.test.js에서 따로 확인한다
     const resources = fn.permissions
       .filter(({ actions }) => actions.some((action) => action.startsWith('dynamodb:')))
-      .flatMap(({ resources }) => resources);
+      .flatMap(({ resources }) => resources)
+      .filter((arn) => !arn.endsWith('-SAFETY_CACHE'));
     const tableArns = Object.values(outputs.tables)
       .map((name) => `arn:aws:dynamodb:ap-northeast-2:*:table/${name}`);
     expect(resources.sort()).toEqual([
@@ -66,7 +68,7 @@ test('dev 테이블의 키와 GSI가 Terraform prod-data 스키마와 일치한�
   const { tables, buckets } = await loadSstConfig();
   const primaryIndex = { hashKey: 'user_id', rangeKey: 'sort_key' };
   expect(Object.keys(tables).sort()).toEqual([
-    'AuthDataTable', 'CourseDataTable', 'UserCourseTable', 'UserTable',
+    'AuthDataTable', 'CourseDataTable', 'SafetyCacheTable', 'UserCourseTable', 'UserTable',
   ]);
   expect(tables.UserTable.args).toEqual({
     fields: { user_id: 'string', sort_key: 'string', email: 'string' },
