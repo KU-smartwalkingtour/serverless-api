@@ -98,28 +98,23 @@ export default $config({
       userCourseTable: tables.userCourse.arn,
     };
 
-    // 외부 정보 캐시 (#63, D15). 운영 테이블은 Terraform 관리 대상이라 아직 없다.
-    // production에서는 테이블·환경 변수·권한을 두지 않아 캐시 없이 기한·재시도·차단만 동작한다.
-    const safetyCacheTable = isProd
-      ? null
-      : new sst.aws.Dynamo("SafetyCacheTable", {
-          fields: { cache_key: "string" },
-          primaryIndex: { hashKey: "cache_key" },
-          ttl: "ttl",
-          transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
-        });
-    const safetyCacheEnv = safetyCacheTable
-      ? { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name }
-      : {};
+    // 외부 정보 캐시 (#63, #107, D15). 지워져도 다시 채워지는 데이터라서
+    // 운영 원본 테이블과 달리 production에서도 SST가 stage별로 만든다.
+    // production은 removal: "retain"이라 스택을 지워도 테이블은 남는다.
+    const safetyCacheTable = new sst.aws.Dynamo("SafetyCacheTable", {
+      fields: { cache_key: "string" },
+      primaryIndex: { hashKey: "cache_key" },
+      ttl: "ttl",
+      transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
+    });
+    const safetyCacheEnv = { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name };
     // Weather, Medical만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
-    const safetyCachePermissions = safetyCacheTable
-      ? [
-          {
-            actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
-            resources: [safetyCacheTable.arn],
-          },
-        ]
-      : [];
+    const safetyCachePermissions = [
+      {
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
+        resources: [safetyCacheTable.arn],
+      },
+    ];
 
     const productionGpxBucketName = process.env.GPX_BUCKET_NAME ||
       (accountId
