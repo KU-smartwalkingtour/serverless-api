@@ -7,8 +7,6 @@
 const { loadSstConfig } = require('../helpers/load-sst-config');
 
 const ARN = 'arn:aws:dynamodb:ap-northeast-2:*:table';
-const COURSE_DATA = `${ARN}/COURSE_DATA_TABLE`;
-const COURSE_DATA_INDEX = `${COURSE_DATA}/index/*`;
 
 const READ_ACTIONS = [
   'dynamodb:GetItem',
@@ -23,30 +21,6 @@ const WRITE_ACTIONS = [
   'dynamodb:BatchWriteItem',
 ];
 
-// #38 이전과 같은 공유 권한. 다른 함수는 이 권한을 그대로 가져야 한다.
-const SHARED_DYNAMODB_STATEMENT = {
-  actions: [
-    'dynamodb:GetItem',
-    'dynamodb:PutItem',
-    'dynamodb:UpdateItem',
-    'dynamodb:DeleteItem',
-    'dynamodb:Query',
-    'dynamodb:Scan',
-    'dynamodb:BatchGetItem',
-    'dynamodb:BatchWriteItem',
-  ],
-  resources: [
-    `${ARN}/USER_TABLE`,
-    `${ARN}/AUTH_DATA_TABLE`,
-    COURSE_DATA,
-    `${ARN}/USER_COURSE_TABLE`,
-    `${ARN}/USER_TABLE/index/*`,
-    `${ARN}/AUTH_DATA_TABLE/index/*`,
-    COURSE_DATA_INDEX,
-    `${ARN}/USER_COURSE_TABLE/index/*`,
-  ],
-};
-
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 // 정책이 action을 resource에 허용하는지. 이 설정은 Allow 문만 쓰고 resource에 '*' 이외 와일드카드는 table ARN 계정 자리와 index/* 뿐이다.
@@ -57,59 +31,79 @@ const allows = (statements, action, resource) =>
       s.resources.some((r) => r === resource || r === '*'),
   );
 
-let functions;
+describe.each([
+  ['dev', 'ku-swt-dev-', 'ku-swt-dev-gpxbucket'],
+  ['production', '', 'ku-swt-production-gpx'],
+])('%s stage', (stage, prefix, bucket) => {
+  const courseData = `${ARN}/${prefix}COURSE_DATA_TABLE`;
+  const courseDataIndex = `${courseData}/index/*`;
+  const bucketArn = `arn:aws:s3:::${bucket}`;
+  const tableArns = ['USER_TABLE', 'AUTH_DATA_TABLE', 'COURSE_DATA_TABLE', 'USER_COURSE_TABLE']
+    .map((name) => `${ARN}/${prefix}${name}`);
+  const sharedDynamoDbStatement = {
+    actions: [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:Query',
+      'dynamodb:Scan',
+      'dynamodb:BatchGetItem',
+      'dynamodb:BatchWriteItem',
+    ],
+    resources: [...tableArns, ...tableArns.map((arn) => `${arn}/index/*`)],
+  };
+  let functions;
 
-beforeAll(async () => {
-  ({ functions } = await loadSstConfig());
-});
-
-describe('CoursesFunction의 COURSE_DATA 권한 (#38)', () => {
-  test.each(WRITE_ACTIONS)('%s 를 COURSE_DATA와 그 인덱스에 허용하지 않는다', (action) => {
-    const statements = plain(functions.CoursesFunction.permissions);
-    expect(allows(statements, action, COURSE_DATA)).toBe(false);
-    expect(allows(statements, action, COURSE_DATA_INDEX)).toBe(false);
+  beforeAll(async () => {
+    ({ functions } = await loadSstConfig({ stage }));
   });
 
-  test.each(READ_ACTIONS)('%s 는 COURSE_DATA와 그 인덱스에 허용한다', (action) => {
-    const statements = plain(functions.CoursesFunction.permissions);
-    expect(allows(statements, action, COURSE_DATA)).toBe(true);
-    expect(allows(statements, action, COURSE_DATA_INDEX)).toBe(true);
-  });
+  describe('CoursesFunction의 COURSE_DATA 권한 (#38)', () => {
+    test.each(WRITE_ACTIONS)('%s 를 COURSE_DATA와 그 인덱스에 허용하지 않는다', (action) => {
+      const statements = plain(functions.CoursesFunction.permissions);
+      expect(allows(statements, action, courseData)).toBe(false);
+      expect(allows(statements, action, courseDataIndex)).toBe(false);
+    });
 
-  test('COURSE_DATA 이외 테이블 권한과 S3 권한은 바꾸지 않는다 (#53 몫)', () => {
-    const statements = plain(functions.CoursesFunction.permissions);
-    const otherResources = SHARED_DYNAMODB_STATEMENT.resources.filter(
-      (r) => !r.startsWith(COURSE_DATA),
-    );
-    for (const resource of otherResources) {
-      for (const action of SHARED_DYNAMODB_STATEMENT.actions) {
-        expect(allows(statements, action, resource)).toBe(true);
+    test.each(READ_ACTIONS)('%s 는 COURSE_DATA와 그 인덱스에 허용한다', (action) => {
+      const statements = plain(functions.CoursesFunction.permissions);
+      expect(allows(statements, action, courseData)).toBe(true);
+      expect(allows(statements, action, courseDataIndex)).toBe(true);
+    });
+
+    test('나머지 테이블의 공유 권한과 stage GPX 버킷 읽기 권한이 있다', () => {
+      const statements = plain(functions.CoursesFunction.permissions);
+      const otherResources = sharedDynamoDbStatement.resources.filter(
+        (r) => !r.startsWith(courseData),
+      );
+      for (const resource of otherResources) {
+        for (const action of sharedDynamoDbStatement.actions) {
+          expect(allows(statements, action, resource)).toBe(true);
+        }
       }
-    }
-    expect(statements).toContainEqual({
-      actions: ['s3:GetObject'],
-      resources: [
-        'arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket',
-        'arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket/*',
-      ],
+      expect(statements).toContainEqual({
+        actions: ['s3:GetObject'],
+        resources: [bucketArn, `${bucketArn}/*`],
+      });
     });
   });
-});
 
-describe('다른 함수의 권한은 그대로다', () => {
-  test.each(['AuthFunction', 'WeatherFunction', 'UserFunction', 'MedicalFunction'])(
-    '%s 는 기존 공유 DynamoDB 권한을 그대로 가진다',
-    (name) => {
-      const statements = plain(functions[name].permissions);
-      expect(statements[0]).toEqual(SHARED_DYNAMODB_STATEMENT);
-    },
-  );
+  describe('다른 함수의 권한은 그대로다', () => {
+    test.each(['AuthFunction', 'WeatherFunction', 'UserFunction', 'MedicalFunction'])(
+      '%s 는 기존 공유 DynamoDB 권한을 그대로 가진다',
+      (name) => {
+        const statements = plain(functions[name].permissions);
+        expect(statements[0]).toEqual(sharedDynamoDbStatement);
+      },
+    );
 
-  test('AuthFunction의 SES·Cognito 권한도 그대로다', () => {
-    const statements = plain(functions.AuthFunction.permissions);
-    expect(statements.slice(1)).toEqual([
-      { actions: ['ses:SendEmail', 'ses:SendRawEmail'], resources: ['*'] },
-      { actions: ['cognito-idp:*'], resources: ['*'] },
-    ]);
+    test('AuthFunction의 SES·Cognito 권한도 그대로다', () => {
+      const statements = plain(functions.AuthFunction.permissions);
+      expect(statements.slice(1)).toEqual([
+        { actions: ['ses:SendEmail', 'ses:SendRawEmail'], resources: ['*'] },
+        { actions: ['cognito-idp:*'], resources: ['*'] },
+      ]);
+    });
   });
 });

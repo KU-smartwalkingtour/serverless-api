@@ -7,8 +7,16 @@ const {
 const { logger } = require('../logger');
 
 const s3Client = new S3Client({ region: 'ap-northeast-2' });
-const BUCKET_NAME = 'ku-smartwalkingtour-seoultrail-gpxstorage-bucket';
 const GPX_PREFIX = 'gpx_files/';
+
+function getGpxBucketName() {
+  const bucketName = process.env.GPX_BUCKET_NAME?.trim();
+  if (bucketName) return bucketName;
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    throw new Error('GPX_BUCKET_NAME environment variable must be configured');
+  }
+  return 'local-gpx-bucket';
+}
 
 const streamToString = (stream) =>
   new Promise((resolve, reject) => {
@@ -69,7 +77,7 @@ const getGpxContentFromS3 = async (courseId) => {
 
   try {
     const command = new GetObjectCommand({
-      Bucket: BUCKET_NAME,
+      Bucket: getGpxBucketName(),
       Key: key,
     });
     const response = await s3Client.send(command);
