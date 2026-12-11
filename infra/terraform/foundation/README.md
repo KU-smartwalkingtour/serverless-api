@@ -8,7 +8,7 @@
 - **Route 53 호스팅 존 (`dns.tf`)**: `domain_name` 퍼블릭 호스팅 존 및 네임서버(`route53_name_servers`) 출력 — `create_route53_zone = true`일 때 생성
 - **ACM 인증서 (`certificate.tf`)**: `ap-northeast-2`(API Gateway 리전 도메인용) 인증서 — `enable_domain_resources = true`일 때 생성
 - **SES 도메인 (`ses.tf`)**: 발신 도메인 자격 증명 및 DKIM 3개 토큰 — `enable_domain_resources = true`일 때 생성
-- **추후 확장 (`#83`)**: GitHub Actions OIDC Provider 및 배포용 IAM Role 3개
+- **GitHub Actions OIDC (`github_oidc.tf`)**: OIDC Provider(`token.actions.githubusercontent.com`) 및 배포·diff용 IAM Role 3개(`dev` 배포, PR `dev diff` 읽기 전용, `production` 배포) — `enable_github_oidc = true`일 때 생성
 
 ## 실행 순서 (사람 실행)
 
@@ -20,7 +20,7 @@ aws sso login --profile ku-swt-prod-admin
 
 2. `terraform.tfvars.example`을 `terraform.tfvars`로 복사하고 `budget_alert_emails` 등 실제 값을 기입한다(`*.tfvars`와 `*.tfstate`는 gitignored).
 
-3. 1단계 적용(AWS Budgets만 활성화, `enable_domain_resources = false`):
+3. 1단계 적용(AWS Budgets 및 GitHub Actions OIDC, `enable_domain_resources = false`):
 
 ```bash
 cd infra/terraform/foundation
@@ -28,6 +28,11 @@ terraform init
 terraform plan
 terraform apply
 ```
+
+4. `terraform apply` 완료 후 출력된 Role ARN을 GitHub Secrets(`#84`)에 등록한다.
+   - `github_actions_dev_deploy_role_arn` → `dev` Environment Secret `AWS_DEPLOY_ROLE_ARN`
+   - `github_actions_prod_deploy_role_arn` → `production` Environment Secret `AWS_DEPLOY_ROLE_ARN`
+   - `github_actions_dev_diff_role_arn` → Repository Secret `AWS_DIFF_ROLE_ARN`
 
 ## 도메인 갱신·확정 후 ACM/SES 활성화
 

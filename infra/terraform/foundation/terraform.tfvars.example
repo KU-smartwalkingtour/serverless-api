@@ -19,3 +19,7 @@ enable_domain_resources = false
 domain_name             = "ku-smartwalkingtour.site"
 api_subdomain           = "api"
 manage_route53_records  = false
+
+# GitHub Actions OIDC Provider 및 배포용 IAM Role 3개
+enable_github_oidc = true
+github_repository  = "KU-smartwalkingtour/serverless-api"

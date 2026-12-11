@@ -47,3 +47,23 @@ output "ses_dns_verification_records" {
     ]
   ) : []
 }
+
+output "github_oidc_provider_arn" {
+  description = "GitHub Actions OIDC Provider ARN"
+  value       = var.enable_github_oidc ? aws_iam_openid_connect_provider.github_actions[0].arn : null
+}
+
+output "github_actions_dev_deploy_role_arn" {
+  description = "dev Environment 배포용 GitHub Actions IAM Role ARN (Environment Secret AWS_DEPLOY_ROLE_ARN에 등록)"
+  value       = var.enable_github_oidc ? aws_iam_role.github_actions_dev_deploy[0].arn : null
+}
+
+output "github_actions_dev_diff_role_arn" {
+  description = "PR dev diff 읽기 전용 GitHub Actions IAM Role ARN (Repository Secret AWS_DIFF_ROLE_ARN에 등록)"
+  value       = var.enable_github_oidc ? aws_iam_role.github_actions_dev_diff[0].arn : null
+}
+
+output "github_actions_prod_deploy_role_arn" {
+  description = "production Environment 배포용 GitHub Actions IAM Role ARN (Environment Secret AWS_DEPLOY_ROLE_ARN에 등록)"
+  value       = var.enable_github_oidc ? aws_iam_role.github_actions_prod_deploy[0].arn : null
+}
