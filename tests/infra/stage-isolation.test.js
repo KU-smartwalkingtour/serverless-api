@@ -1,0 +1,258 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { Readable } = require('node:stream');
+const { mockClient } = require('aws-sdk-client-mock');
+const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { loadSstConfig } = require('../helpers/load-sst-config');
+
+const LEGACY_BUCKET = 'ku-smartwalkingtour-seoultrail-gpxstorage-bucket';
+const ACCOUNT_ID = '123456789012';
+const PRODUCTION_BUCKET = `ku-swt-production-gpx-${ACCOUNT_ID}-ap-northeast-2-an`;
+const TABLE_NAMES = {
+  user: 'USER_TABLE',
+  authData: 'AUTH_DATA_TABLE',
+  courseData: 'COURSE_DATA_TABLE',
+  userCourse: 'USER_COURSE_TABLE',
+};
+const DOMAIN_FUNCTIONS = [
+  'AuthFunction',
+  'CoursesFunction',
+  'MedicalFunction',
+  'UserFunction',
+  'WeatherFunction',
+];
+
+function expectResourceBindings({ functions, outputs }, prefix, bucket) {
+  expect(outputs).toEqual({
+    api: 'https://api.example.com',
+    gpxBucket: bucket,
+    tables: {
+      user: `${prefix}USER_TABLE`,
+      authData: `${prefix}AUTH_DATA_TABLE`,
+      courseData: `${prefix}COURSE_DATA_TABLE`,
+      userCourse: `${prefix}USER_COURSE_TABLE`,
+    },
+  });
+
+  expect(Object.keys(functions).sort()).toEqual(DOMAIN_FUNCTIONS);
+  for (const fn of Object.values(functions)) {
+    expect(fn.environment).toMatchObject({
+      USER_TABLE_NAME: outputs.tables.user,
+      AUTH_DATA_TABLE_NAME: outputs.tables.authData,
+      COURSE_DATA_TABLE_NAME: outputs.tables.courseData,
+      USER_COURSE_TABLE_NAME: outputs.tables.userCourse,
+    });
+    const resources = fn.permissions
+      .filter(({ actions }) => actions.some((action) => action.startsWith('dynamodb:')))
+      .flatMap(({ resources }) => resources);
+    const tableArns = Object.values(outputs.tables)
+      .map((name) => `arn:aws:dynamodb:ap-northeast-2:*:table/${name}`);
+    expect(resources.sort()).toEqual([
+      ...tableArns,
+      ...tableArns.map((arn) => `${arn}/index/*`),
+    ].sort());
+  }
+
+  expect(functions.CoursesFunction.environment.GPX_BUCKET_NAME).toBe(bucket);
+  const bucketArn = `arn:aws:s3:::${bucket}`;
+  expect(functions.CoursesFunction.permissions).toContainEqual({
+    actions: ['s3:GetObject'],
+    resources: [bucketArn, `${bucketArn}/*`],
+  });
+}
+
+test('dev 테이블의 키와 GSI가 Terraform prod-data 스키마와 일치한다', async () => {
+  const { tables, buckets } = await loadSstConfig();
+  const primaryIndex = { hashKey: 'user_id', rangeKey: 'sort_key' };
+  expect(Object.keys(tables).sort()).toEqual([
+    'AuthDataTable', 'CourseDataTable', 'UserCourseTable', 'UserTable',
+  ]);
+  expect(tables.UserTable.args).toEqual({
+    fields: { user_id: 'string', sort_key: 'string', email: 'string' },
+    primaryIndex,
+    globalIndexes: {
+      EmailIndex: { hashKey: 'email', projection: 'all' },
+    },
+    transform: { table: { name: 'ku-swt-dev-USER_TABLE' } },
+  });
+  expect(tables.AuthDataTable.args).toEqual({
+    fields: { user_id: 'string', sort_key: 'string', email: 'string', token_hash: 'string' },
+    primaryIndex,
+    globalIndexes: {
+      TokenHashIndex: { hashKey: 'token_hash', projection: 'all' },
+      auth_email_index: { hashKey: 'email', projection: 'all' },
+    },
+    transform: { table: { name: 'ku-swt-dev-AUTH_DATA_TABLE' } },
+  });
+  expect(tables.CourseDataTable.args).toEqual({
+    fields: { course_id: 'string' },
+    primaryIndex: { hashKey: 'course_id' },
+    transform: { table: { name: 'ku-swt-dev-COURSE_DATA_TABLE' } },
+  });
+  expect(tables.UserCourseTable.args).toEqual({
+    fields: { user_id: 'string', sort_key: 'string', saved_at: 'string', updated_at: 'string' },
+    primaryIndex,
+    globalIndexes: {
+      usercourse_saved_at_index: { hashKey: 'user_id', rangeKey: 'saved_at', projection: 'all' },
+      usercourse_updated_at_index: { hashKey: 'user_id', rangeKey: 'updated_at', projection: 'all' },
+    },
+    transform: { table: { name: 'ku-swt-dev-USER_COURSE_TABLE' } },
+  });
+  expect(Object.keys(buckets)).toEqual(['GpxBucket']);
+});
+
+test.each(['dev', 'personal-stage'])('%s stage의 환경 변수와 IAM은 자체 리소스만 참조한다', async (stage) => {
+  const result = await loadSstConfig({
+    stage,
+    env: { AWS_ACCOUNT_ID: ACCOUNT_ID, GPX_BUCKET_NAME: PRODUCTION_BUCKET },
+  });
+  expectResourceBindings(result, `ku-swt-${stage}-`, `ku-swt-${stage}-gpxbucket`);
+  for (const fn of Object.values(result.functions)) {
+    const resources = fn.permissions.flatMap(({ resources }) => resources);
+    for (const table of Object.values(TABLE_NAMES)) {
+      expect(Object.values(fn.environment)).not.toContain(table);
+      expect(resources.join('\n')).not.toContain(`table/${table}`);
+    }
+    const bindings = JSON.stringify([fn.environment, resources]);
+    expect(bindings).not.toContain('ku-swt-production-gpx');
+    expect(bindings).not.toContain(LEGACY_BUCKET);
+  }
+});
+
+test.each([
+  [{ AWS_ACCOUNT_ID: ACCOUNT_ID }, PRODUCTION_BUCKET],
+  [{}, 'ku-swt-production-gpx'],
+  [{ AWS_ACCOUNT_ID: ACCOUNT_ID, GPX_BUCKET_NAME: 'custom-prod-gpx-bucket' }, 'custom-prod-gpx-bucket'],
+])('production은 Terraform 리소스를 참조한다 (%j)', async (env, bucket) => {
+  const result = await loadSstConfig({ stage: 'production', env });
+  expect(result.tables).toEqual({});
+  expect(result.buckets).toEqual({});
+  expectResourceBindings(result, '', bucket);
+});
+
+describe('런타임 리소스 이름', () => {
+  let s3Mock;
+
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', {});
+    s3Mock = mockClient(S3Client);
+  });
+
+  afterEach(() => {
+    s3Mock.restore();
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ['USER', 'USER_TABLE_NAME', 'local-USER_TABLE'],
+    ['AUTH_DATA', 'AUTH_DATA_TABLE_NAME', 'local-AUTH_DATA_TABLE'],
+    ['COURSE_DATA', 'COURSE_DATA_TABLE_NAME', 'local-COURSE_DATA_TABLE'],
+    ['USER_COURSE', 'USER_COURSE_TABLE_NAME', 'local-USER_COURSE_TABLE'],
+  ])('TABLES.%s는 환경 변수를 조회하고 Lambda에서 누락되면 실패한다', (key, envKey, fallback) => {
+    const config = require('../../src/config/dynamodb');
+    const tableName = () => config.TABLES[key];
+    expect(tableName()).toBe(fallback);
+    process.env.AWS_LAMBDA_FUNCTION_NAME = 'test-function';
+    process.env[envKey] = '  ku-swt-dev-example  ';
+    expect(tableName()).toBe('ku-swt-dev-example');
+    process.env[envKey] = '   ';
+    expect(tableName).toThrow(`${envKey} environment variable must be configured`);
+    delete process.env[envKey];
+    expect(tableName).toThrow(`${envKey} environment variable must be configured`);
+  });
+
+  test('TABLE_NAME은 열거 가능한 COURSE_DATA getter다', () => {
+    const config = require('../../src/config/dynamodb');
+    expect(Object.keys(config)).toContain('TABLE_NAME');
+    expect(config.TABLE_NAME).toBe('local-COURSE_DATA_TABLE');
+    process.env.AWS_LAMBDA_FUNCTION_NAME = 'test-function';
+    process.env.COURSE_DATA_TABLE_NAME = '  ku-swt-dev-COURSE_DATA_TABLE  ';
+    const { TABLE_NAME } = config;
+    expect(TABLE_NAME).toBe('ku-swt-dev-COURSE_DATA_TABLE');
+    delete process.env.COURSE_DATA_TABLE_NAME;
+    expect(() => config.TABLE_NAME).toThrow('COURSE_DATA_TABLE_NAME environment variable must be configured');
+  });
+
+  test.each([
+    [{ GPX_BUCKET_NAME: '  ku-swt-dev-gpxbucket  ', AWS_LAMBDA_FUNCTION_NAME: 'test-function' }, 'ku-swt-dev-gpxbucket'],
+    [{}, 'local-gpx-bucket'],
+  ])('GetObject에 설정된 버킷이나 로컬 기본값을 사용한다 (%j)', async (env, bucket) => {
+    Object.assign(process.env, env);
+    const { getGpxContentFromS3 } = require('../../src/utils/course/course-gpx');
+    s3Mock.on(GetObjectCommand).resolves({ Body: Readable.from([Buffer.from('<gpx/>')]) });
+    await expect(getGpxContentFromS3('test-course')).resolves.toBe('<gpx/>');
+    expect(s3Mock.commandCalls(GetObjectCommand)[0].args[0].input).toEqual({
+      Bucket: bucket,
+      Key: 'gpx_files/test-course.gpx',
+    });
+  });
+
+  test('Lambda에서 GPX_BUCKET_NAME이 누락되면 S3 호출 전에 실패한다', async () => {
+    process.env.AWS_LAMBDA_FUNCTION_NAME = 'test-function';
+    const { getGpxContentFromS3 } = require('../../src/utils/course/course-gpx');
+    await expect(getGpxContentFromS3('test-course'))
+      .rejects.toThrow('GPX_BUCKET_NAME environment variable must be configured');
+    expect(s3Mock.calls()).toHaveLength(0);
+  });
+});
+
+describe('dev 시드 스크립트 안전장치', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../scripts/seed-dev-fixtures.js'), 'utf8');
+  const courseTable = 'ku-swt-dev-COURSE_DATA_TABLE';
+  const gpxBucket = 'ku-swt-dev-gpxbucket';
+
+  function runSeed(args, env = {}) {
+    const process = { argv: ['node', 'seed-dev-fixtures.js', ...args], env };
+    const console = { log: jest.fn(), error: jest.fn() };
+    const loadModule = jest.fn((name) => {
+      if (name === 'node:util') return require(name);
+      throw new Error(`Unexpected module: ${name}`);
+    });
+    vm.runInNewContext(source, { process, console, require: loadModule });
+    expect(loadModule.mock.calls).toEqual([['node:util']]);
+    return { process, console };
+  }
+
+  test.each([...Object.values(TABLE_NAMES), 'ku-swt-production-COURSE_DATA_TABLE'])(
+    '--execute로 운영 테이블 %s를 지정하면 종료 코드 2를 반환한다',
+    (name) => {
+      const result = runSeed(['--execute', '--course-table', name, '--gpx-bucket', gpxBucket]);
+      expect(result.process.exitCode).toBe(2);
+      expect(result.console.error).toHaveBeenCalledWith(expect.stringContaining('ku-swt-dev-'));
+    },
+  );
+
+  test.each([PRODUCTION_BUCKET, LEGACY_BUCKET])(
+    '--execute로 운영 또는 구 버킷 %s를 지정하면 종료 코드 2를 반환한다',
+    (name) => {
+      const result = runSeed(['--execute'], {
+        COURSE_DATA_TABLE_NAME: courseTable,
+        GPX_BUCKET_NAME: name,
+      });
+      expect(result.process.exitCode).toBe(2);
+      expect(result.console.error).toHaveBeenCalledWith(expect.stringContaining('non-production'));
+    },
+  );
+
+  test('--stage production을 지정하면 dev 리소스도 거부한다', () => {
+    const result = runSeed(['--execute', '--stage', 'production'], {
+      COURSE_DATA_TABLE_NAME: courseTable,
+      GPX_BUCKET_NAME: gpxBucket,
+    });
+    expect(result.process.exitCode).toBe(2);
+    expect(result.console.error).toHaveBeenCalledWith('Only the dev stage can be seeded');
+  });
+
+  test.each([[[]], [['--dry-run']]])('dry-run에서 두 코스와 GPX 경로를 출력한다 (%j)', (args) => {
+    const result = runSeed(args, {
+      COURSE_DATA_TABLE_NAME: courseTable,
+      GPX_BUCKET_NAME: gpxBucket,
+    });
+    expect(result.process.exitCode).toBeUndefined();
+    expect(result.console.log.mock.calls).toEqual([1, 2].map((number) => {
+      const id = `seoultrail_dev_fixture_${number}`;
+      return [`[dry-run] ${courseTable}/${id} and s3://${gpxBucket}/gpx_files/${id}.gpx`];
+    }));
+  });
+});
