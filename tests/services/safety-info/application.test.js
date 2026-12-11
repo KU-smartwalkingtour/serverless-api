@@ -46,6 +46,12 @@ const airQuality = {
   source: 'test',
 };
 
+/** 캐시 래퍼가 외부 실패 대신 stale 값을 준 것처럼 onStale을 부르고 값을 준다 */
+const staleAnswer = (value) => (_arg, options) => {
+  options.onStale({ provider: 'test', expiresAt: '2026-12-10T11:00:00.000Z', reason: 'timeout' });
+  return value;
+};
+
 const down = (provider) => () => {
   throw new ProviderUnavailable(provider, {
     code: ERROR_CODES.WEATHER_API_ERROR,
@@ -76,18 +82,30 @@ describe('GetIntegratedWeather', () => {
         pm25: 18.2,
         grade: 3,
       },
+      sources: { weather: 'ok', airQuality: 'ok' },
     });
     expect(weatherProvider.calls).toEqual([LOC]);
     expect(airQualityProvider.calls).toEqual([LOC]);
   });
 
-  test('한쪽이 실패하면 그쪽만 null', async () => {
+  test('한쪽이 실패하면 그쪽만 null, sources에 unavailable (D16)', async () => {
     const result = await makeGetIntegratedWeather({
       weatherProvider: new FixedWeatherProvider(down('weather')),
       airQualityProvider: new FixedAirQualityProvider(airQuality),
     })(LOC);
     expect(result.weather).toBeNull();
     expect(result.airQuality.grade).toBe(3);
+    expect(result.sources).toEqual({ weather: 'unavailable', airQuality: 'ok' });
+  });
+
+  test('캐시가 stale 값을 주면 값은 그대로, sources에 stale (D16)', async () => {
+    const result = await makeGetIntegratedWeather({
+      weatherProvider: new FixedWeatherProvider(staleAnswer(forecast)),
+      airQualityProvider: new FixedAirQualityProvider(down('airQuality')),
+    })(LOC);
+    expect(result.weather.temperature).toBe('0');
+    expect(result.airQuality).toBeNull();
+    expect(result.sources).toEqual({ weather: 'stale', airQuality: 'unavailable' });
   });
 
   test('예보가 비었거나 대기질 자료가 없으면 null', async () => {
@@ -95,18 +113,21 @@ describe('GetIntegratedWeather', () => {
       weatherProvider: new FixedWeatherProvider([]),
       airQualityProvider: new FixedAirQualityProvider(null),
     })(LOC);
-    expect(result).toEqual({ weather: null, airQuality: null });
+    expect(result).toEqual({
+      weather: null,
+      airQuality: null,
+      sources: { weather: 'unavailable', airQuality: 'unavailable' },
+    });
   });
 
-  test('둘 다 실패하면 500 WEATHER_API_ERROR', async () => {
+  test('둘 다 실패하면 ProviderUnavailable(WEATHER_API_ERROR) (HTTP에서 503)', async () => {
     const run = makeGetIntegratedWeather({
       weatherProvider: new FixedWeatherProvider(down('weather')),
       airQualityProvider: new FixedAirQualityProvider(down('airQuality')),
     });
-    await expect(run(LOC)).rejects.toMatchObject({
-      code: ERROR_CODES.WEATHER_API_ERROR,
-      statusCode: 500,
-    });
+    const error = await run(LOC).catch((e) => e);
+    expect(error).toBeInstanceOf(ProviderUnavailable);
+    expect(error).toMatchObject({ code: ERROR_CODES.WEATHER_API_ERROR, provider: 'weather' });
   });
 
   test('좌표가 없으면 Provider를 부르지 않고 400', async () => {
@@ -138,7 +159,14 @@ describe('GetWeatherForecast', () => {
     const run = makeGetWeatherForecast({
       weatherProvider: new FixedWeatherProvider(forecast),
     });
-    await expect(run(LOC)).resolves.toEqual(forecast);
+    await expect(run(LOC)).resolves.toEqual({ forecast, source: 'ok' });
+  });
+
+  test('캐시가 stale 값을 주면 source가 stale', async () => {
+    const run = makeGetWeatherForecast({
+      weatherProvider: new FixedWeatherProvider(staleAnswer(forecast)),
+    });
+    await expect(run(LOC)).resolves.toEqual({ forecast, source: 'stale' });
   });
 
   test('Provider 실패는 그대로 전달된다', async () => {
@@ -154,7 +182,21 @@ describe('GetAirQuality', () => {
     const run = makeGetAirQuality({
       airQualityProvider: new FixedAirQualityProvider(airQuality),
     });
-    await expect(run(LOC)).resolves.toEqual(airQuality);
+    await expect(run(LOC)).resolves.toEqual({ airQuality, source: 'ok' });
+  });
+
+  test('캐시가 stale 값을 주면 source가 stale', async () => {
+    const run = makeGetAirQuality({
+      airQualityProvider: new FixedAirQualityProvider(staleAnswer(airQuality)),
+    });
+    await expect(run(LOC)).resolves.toEqual({ airQuality, source: 'stale' });
+  });
+
+  test('Provider 실패는 그대로 전달된다 (HTTP에서 503)', async () => {
+    const run = makeGetAirQuality({
+      airQualityProvider: new FixedAirQualityProvider(down('airQuality')),
+    });
+    await expect(run(LOC)).rejects.toBeInstanceOf(ProviderUnavailable);
   });
 
   test('자료가 없으면 404 AIRKOREA_API_ERROR', async () => {
@@ -175,8 +217,26 @@ describe('SearchMedicalFacilities', () => {
     ]);
     const run = makeSearchMedicalFacilities({ medicalFacilityProvider });
     const result = await run({ sido: '서울특별시', name: undefined });
-    expect(result).toEqual([{ id: 'A1', name: '테스트병원', hours: [] }]);
+    expect(result).toEqual({
+      facilities: [{ id: 'A1', name: '테스트병원', hours: [] }],
+      source: 'ok',
+    });
     expect(medicalFacilityProvider.calls).toEqual([{ sido: '서울특별시' }]);
+  });
+
+  test('캐시가 stale 값을 주면 source가 stale', async () => {
+    const facilities = [{ id: 'A1', name: '테스트병원', hours: [] }];
+    const run = makeSearchMedicalFacilities({
+      medicalFacilityProvider: new FixedMedicalFacilityProvider(staleAnswer(facilities)),
+    });
+    await expect(run({ sido: '서울특별시' })).resolves.toEqual({ facilities, source: 'stale' });
+  });
+
+  test('Provider 실패는 빈 목록이 아니라 실패로 전달된다 (HTTP에서 503)', async () => {
+    const run = makeSearchMedicalFacilities({
+      medicalFacilityProvider: new FixedMedicalFacilityProvider(down('medical')),
+    });
+    await expect(run({ sido: '서울특별시' })).rejects.toBeInstanceOf(ProviderUnavailable);
   });
 
   test('조건이 없으면 Provider를 부르지 않고 400', async () => {

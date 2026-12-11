@@ -7,7 +7,13 @@ const { withDeadline } = require('./resilience/withDeadline');
 const { withRetry } = require('./resilience/withRetry');
 const { CircuitBreaker, withCircuitBreaker } = require('./resilience/circuitBreaker');
 const { withCache } = require('./resilience/withCache');
-const { weatherKey, airQualityKey, medicalKey } = require('./resilience/cacheKeys');
+const {
+  weatherKey,
+  airQualityKey,
+  medicalKey,
+  weatherStaleKey,
+  airQualityStaleKey,
+} = require('./resilience/cacheKeys');
 
 /**
  * safety-info의 Provider 조립 (Composition Root의 외부 정보 부분).
@@ -15,6 +21,8 @@ const { weatherKey, airQualityKey, medicalKey } = require('./resilience/cacheKey
  * 제공자를 바꾸려면 어댑터를 하나 추가하고 createSafetyProviders의 해당 줄만 바꾼다(QR1.2, OCP).
  * 장애 대응 정책은 같은 포트를 구현한 래퍼로 바깥부터 감싼다(D15, P4 1절):
  *   캐시 → Circuit Breaker → 재시도 → 기한 → 어댑터
+ * 캐시 래퍼는 안쪽이 실패하면 stale 값을 대신 준다(D16). 캐시가 없으면(SAFETY_CACHE_TABLE_NAME 없음)
+ * stale도 없으므로 실패는 그대로 unavailable이 된다.
  */
 
 const SECOND = 1000;
@@ -32,8 +40,8 @@ const SETTINGS = {
 };
 
 const PROVIDERS = {
-  weather: { port: 'WeatherProvider', keyOf: weatherKey },
-  airQuality: { port: 'AirQualityProvider', keyOf: airQualityKey },
+  weather: { port: 'WeatherProvider', keyOf: weatherKey, staleKeyOf: weatherStaleKey },
+  airQuality: { port: 'AirQualityProvider', keyOf: airQualityKey, staleKeyOf: airQualityStaleKey },
   medical: { port: 'MedicalFacilityProvider', keyOf: medicalKey },
 };
 
@@ -73,7 +81,7 @@ const buildSafetyProviders = (adapters, options = {}) => {
   } = options;
 
   const resilient = (name) => {
-    const { port, keyOf } = PROVIDERS[name];
+    const { port, keyOf, staleKeyOf } = PROVIDERS[name];
     let provider = assertImplements(port, adapters[name]);
     provider = withDeadline(port, provider, { provider: name, budgetMs: settings.budgetMs, now });
     provider = withRetry(port, provider, {
@@ -92,6 +100,7 @@ const buildSafetyProviders = (adapters, options = {}) => {
         provider: name,
         cache,
         keyOf,
+        staleKeyOf,
         ttlMs: settings.ttlMs[name],
         now,
       });

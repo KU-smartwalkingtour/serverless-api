@@ -8,6 +8,9 @@
  * - #63: 일시 오류(5xx, 네트워크 오류)는 한 번 재시도하므로 외부 요청(calls)이 두 번 기록된다.
  *   응답 본문과 상태 코드는 그대로다. 캐시는 끄고(SAFETY_CACHE_TABLE_NAME 없음),
  *   Circuit Breaker는 테스트마다 닫힌 상태로 되돌린다.
+ * - #64 (D16): 기존 필드는 그대로 두고 출처별 상태만 더한다. 객체 본문에는 sources, 모든 응답에는
+ *   X-Source-Status 헤더(스냅샷의 sourceStatus). 외부 정보를 얻지 못한 실패는 503이고 본문의 오류 코드는 그대로다.
+ *   의료시설 resultCode 오류는 빈 목록 대신 503이다(빈 목록은 "근처 병원 없음"으로 오해될 수 있다).
  */
 jest.mock('axios');
 const axios = require('axios');
@@ -53,7 +56,8 @@ const invoke = async (handler, routeKey, query) => {
   const calls = axios.get.mock.calls
     .map(([url, config]) => ({ url, params: config && config.params }))
     .sort((a, b) => a.url.localeCompare(b.url));
-  return { statusCode: res.statusCode, body, calls };
+  const sourceStatus = res.headers && res.headers['X-Source-Status'];
+  return { statusCode: res.statusCode, ...(sourceStatus && { sourceStatus }), body, calls };
 };
 
 const Q = { lon: '127.077', lat: '37.541' };
@@ -85,7 +89,7 @@ describe('GET /weather (통합)', () => {
     expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
-  test('날씨 실패(resultCode 03), 대기질 성공 → 200, weather null', async () => {
+  test('날씨 실패(resultCode 03), 대기질 성공 → 200, weather null, unavailable', async () => {
     routeAxios({
       [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
@@ -94,7 +98,7 @@ describe('GET /weather (통합)', () => {
     expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
-  test('날씨 성공, 대기질 hourly 없음 → airQuality null', async () => {
+  test('날씨 성공, 대기질 hourly 없음 → airQuality null, unavailable', async () => {
     routeAxios({ ...kmaOk, [f.OPEN_METEO_URL]: f.openMeteoNoHourly });
     expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
@@ -106,7 +110,7 @@ describe('GET /weather (통합)', () => {
     expect(body.airQuality).toMatchSnapshot();
   });
 
-  test('둘 다 실패 → 500 WEATHER_API_ERROR', async () => {
+  test('둘 다 실패 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
       [f.KMA_GRID_URL]: networkError(),
       [f.OPEN_METEO_URL]: httpError(503, { reason: 'busy' }),
@@ -125,17 +129,17 @@ describe('GET /weather/summary', () => {
     expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('격자 변환 네트워크 오류 → 500 KMA_API_ERROR', async () => {
+  test('격자 변환 네트워크 오류 → 503 KMA_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: networkError('timeout of 0ms') });
     expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('격자 변환 응답 형식 오류 → 500 KMA_API_ERROR', async () => {
+  test('격자 변환 응답 형식 오류 → 503 KMA_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: '#START7777\n' });
     expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('예보 resultCode 03 → 400 WEATHER_API_ERROR', async () => {
+  test('예보 resultCode 03 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
       [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
@@ -143,12 +147,12 @@ describe('GET /weather/summary', () => {
     expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('예보 응답 header 없음 → 500 WEATHER_API_ERROR', async () => {
+  test('예보 응답 header 없음 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({ [f.KMA_GRID_URL]: f.kmaGridText, [f.KMA_FCST_URL]: {} });
     expect(await invoke(weatherHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('예보 HTTP 오류 → 500 WEATHER_API_ERROR', async () => {
+  test('예보 HTTP 오류 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
       [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: httpError(502, 'Bad Gateway'),
@@ -181,14 +185,14 @@ describe('GET /weather/airquality', () => {
     expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
-  test('HTTP 429 → 429 AIRKOREA_API_ERROR', async () => {
+  test('HTTP 429 → 503 AIRKOREA_API_ERROR', async () => {
     routeAxios({
       [f.OPEN_METEO_URL]: httpError(429, { reason: 'Too many requests' }),
     });
     expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
 
-  test('네트워크 오류 → 500 AIRKOREA_API_ERROR', async () => {
+  test('네트워크 오류 → 503 AIRKOREA_API_ERROR', async () => {
     routeAxios({ [f.OPEN_METEO_URL]: networkError() });
     expect(await invoke(weatherHandler, 'GET /weather/airquality', Q)).toMatchSnapshot();
   });
@@ -235,12 +239,12 @@ describe('GET /medical/search', () => {
     expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
-  test('resultCode 오류 → 빈 배열 (#64에서 503으로 바꿀 예정)', async () => {
+  test('resultCode 오류 → 503 UNEXPECTED_ERROR (빈 배열 아님)', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(undefined, '30') });
     expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });
 
-  test('HTTP 오류 → 500 UNEXPECTED_ERROR', async () => {
+  test('HTTP 오류 → 503 UNEXPECTED_ERROR', async () => {
     routeAxios({ [f.NMC_URL]: httpError(500, 'err') });
     expect(await invoke(medicalHandler, 'GET /medical/search', S)).toMatchSnapshot();
   });

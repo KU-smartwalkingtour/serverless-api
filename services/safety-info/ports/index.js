@@ -21,6 +21,8 @@
  * @typedef {Object} ProviderCallOptions
  * @property {number} [deadlineAt] 요청 기한 (epoch ms)
  * @property {AbortSignal} [signal]
+ * @property {(info: { provider: string, expiresAt: string, reason: string }) => void} [onStale]
+ *   캐시 래퍼가 외부 실패 대신 stale 값을 줄 때 부른다(#64, D16). 반환값은 그대로 내부 모델이다.
  */
 
 /**

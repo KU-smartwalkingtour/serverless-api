@@ -4,8 +4,8 @@ const { ServerError, ERROR_CODES } = require('../../../src/utils/error');
  * Provider 포트가 정한 유일한 실패 타입. 어댑터와 래퍼는 외부 오류(HTTP 오류, 네트워크 오류,
  * 응답 형식 오류, 설정 누락, 기한 초과, 차단)를 모두 이 타입으로 바꿔 던진다(P4 1절, LSP).
  *
- * 지금은 기존 응답(CON-2)을 지키려고 ServerError를 상속하고, 기존 코드가 쓰던 오류 코드와
- * 상태 코드를 그대로 싣는다. 출처별 상태와 503 응답은 #64(D16)에서 이 타입을 보고 정한다.
+ * ServerError를 상속하고 기존 코드가 쓰던 오류 코드와 상태 코드를 싣는다. HTTP 경계(handler)는
+ * 이 타입을 보고 상태 코드만 503으로 바꿔 응답한다(#64, D16). 응답 본문의 오류 코드는 그대로다.
  *
  * - reason: 'upstream'(외부 오류) | 'timeout'(기한 초과) | 'circuit_open'(차단 중) | 'config'(설정 누락)
  * - transient: 다시 시도하면 나을 수 있는 오류인지(5xx, 네트워크 오류). 재시도 래퍼가 본다.
@@ -55,7 +55,7 @@ class ProviderUnavailable extends ServerError {
   /**
    * 래퍼가 직접 만드는 실패. 응답은 그 Route가 쓰던 기존 오류 코드로 나간다.
    * @param {'weather'|'airQuality'|'medical'} provider
-   * @param {'timeout'|'circuit_open'} reason
+   * @param {'timeout'|'circuit_open'|'upstream'} reason
    */
   static of(provider, reason) {
     return new ProviderUnavailable(provider, {
