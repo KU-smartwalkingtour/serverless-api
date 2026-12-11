@@ -128,7 +128,8 @@ test.each([
   [{ AWS_ACCOUNT_ID: ACCOUNT_ID, GPX_BUCKET_NAME: 'custom-prod-gpx-bucket' }, 'custom-prod-gpx-bucket'],
 ])('production은 Terraform 리소스를 참조한다 (%j)', async (env, bucket) => {
   const result = await loadSstConfig({ stage: 'production', env });
-  expect(result.tables).toEqual({});
+  // SST가 만드는 테이블은 캐시(SAFETY_CACHE, #107)뿐이고 운영 원본 테이블은 만들지 않는다
+  expect(Object.keys(result.tables)).toEqual(['SafetyCacheTable']);
   expect(result.buckets).toEqual({});
   expectResourceBindings(result, '', bucket);
 });
