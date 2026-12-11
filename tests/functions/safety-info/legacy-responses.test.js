@@ -5,12 +5,16 @@
  *   Provider 포트와 어댑터로 옮긴 뒤 응답 본문, 상태 코드, 외부 요청 파라미터가 바뀌면 실패해야 한다.
  * - axios만 jest.mock으로 바꿔 끼운다. 실제 외부 API와 AWS에는 접근하지 않는다.
  * - 오류 본문의 timestamp는 실행 시각이라 비교에서 뺀다.
+ * - #63: 일시 오류(5xx, 네트워크 오류)는 한 번 재시도하므로 외부 요청(calls)이 두 번 기록된다.
+ *   응답 본문과 상태 코드는 그대로다. 캐시는 끄고(SAFETY_CACHE_TABLE_NAME 없음),
+ *   Circuit Breaker는 테스트마다 닫힌 상태로 되돌린다.
  */
 jest.mock('axios');
 const axios = require('axios');
 
 const { handler: weatherHandler } = require('../../../src/functions/weather');
 const { handler: medicalHandler } = require('../../../src/functions/medical');
+const { resetCircuitBreakers } = require('../../../services/safety-info/providers');
 const f = require('../../fixtures/safetyInfo');
 
 // KST 2026-12-10 21:30 → 45분 전이므로 기상청 base_time은 2000
@@ -55,7 +59,11 @@ const invoke = async (handler, routeKey, query) => {
 const Q = { lon: '127.077', lat: '37.541' };
 
 beforeAll(() => {
-  jest.useFakeTimers({ now: NOW });
+  // 시각만 고정한다. 재시도 대기(약 200 ms)와 기한 타이머는 실제 타이머로 돈다.
+  jest.useFakeTimers({
+    now: NOW,
+    doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'],
+  });
 });
 
 afterAll(() => {
@@ -64,6 +72,8 @@ afterAll(() => {
 
 beforeEach(() => {
   axios.get.mockReset();
+  resetCircuitBreakers();
+  delete process.env.SAFETY_CACHE_TABLE_NAME;
   process.env.KMA_API_KEY = 'test-kma-key';
   process.env.NMC_HOSPITAL_KEY = 'test-nmc-key';
   process.env.NMC_HOSPITAL_ENDPOINT = f.NMC_ENDPOINT;

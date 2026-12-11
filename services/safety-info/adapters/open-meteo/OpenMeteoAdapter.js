@@ -2,6 +2,7 @@ const axios = require('axios');
 const { ERROR_CODES } = require('../../../../src/utils/error');
 const { logger } = require('../../../../src/utils/logger');
 const { ProviderUnavailable } = require('../../ports/ProviderUnavailable');
+const { requestConfig } = require('../requestOptions');
 
 /**
  * Open-Meteo 대기질 어댑터 (AirQualityProvider).
@@ -36,17 +37,19 @@ class OpenMeteoAdapter {
     this.http = http;
   }
 
-  /** @returns {Promise<import('../../ports').AirQuality|null>} */
-  async getCurrent({ lon, lat }) {
+  /**
+   * @param {import('../../ports').Location} location
+   * @param {import('../../ports').ProviderCallOptions} [options]
+   * @returns {Promise<import('../../ports').AirQuality|null>}
+   */
+  async getCurrent({ lon, lat }, options = {}) {
+    const config = requestConfig(
+      'airQuality',
+      { latitude: lat, longitude: lon, hourly: HOURLY, timezone: 'Asia/Seoul' },
+      options,
+    );
     try {
-      const response = await this.http.get(URL, {
-        params: {
-          latitude: lat,
-          longitude: lon,
-          hourly: HOURLY,
-          timezone: 'Asia/Seoul',
-        },
-      });
+      const response = await this.http.get(URL, config);
 
       const hourly = response.data?.hourly;
       if (!response.data || !hourly) {
