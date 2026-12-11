@@ -217,8 +217,13 @@ describe('dev 시드 스크립트 안전장치', () => {
     return { process, console };
   }
 
-  test.each([...Object.values(TABLE_NAMES), 'ku-swt-production-COURSE_DATA_TABLE'])(
-    '--execute로 운영 테이블 %s를 지정하면 종료 코드 2를 반환한다',
+  test.each([
+    ...Object.values(TABLE_NAMES),
+    'ku-swt-production-COURSE_DATA_TABLE',
+    'ku-swt-dev-COURSE_DATA_Production',
+    'ku-swt-dev-COURSE DATA TABLE',
+  ])(
+    '--execute로 허용되지 않는 테이블 %s를 지정하면 종료 코드 2를 반환한다',
     (name) => {
       const result = runSeed(['--execute', '--course-table', name, '--gpx-bucket', gpxBucket]);
       expect(result.process.exitCode).toBe(2);
@@ -226,7 +231,12 @@ describe('dev 시드 스크립트 안전장치', () => {
     },
   );
 
-  test.each([PRODUCTION_BUCKET, LEGACY_BUCKET])(
+  test.each([
+    PRODUCTION_BUCKET,
+    LEGACY_BUCKET,
+    'ku-swt-dev-Production-gpx',
+    `ku-swt-dev-${LEGACY_BUCKET.toUpperCase()}`,
+  ])(
     '--execute로 운영 또는 구 버킷 %s를 지정하면 종료 코드 2를 반환한다',
     (name) => {
       const result = runSeed(['--execute'], {
@@ -238,13 +248,50 @@ describe('dev 시드 스크립트 안전장치', () => {
     },
   );
 
-  test('--stage production을 지정하면 dev 리소스도 거부한다', () => {
-    const result = runSeed(['--execute', '--stage', 'production'], {
-      COURSE_DATA_TABLE_NAME: courseTable,
-      GPX_BUCKET_NAME: gpxBucket,
-    });
+  test.each(['production', 'prod', 'PRODUCTION', 'personal-Production-copy'])(
+    '--stage %s를 지정하면 dev 리소스도 거부한다',
+    (stage) => {
+      const result = runSeed(['--execute', '--stage', stage], {
+        COURSE_DATA_TABLE_NAME: courseTable,
+        GPX_BUCKET_NAME: gpxBucket,
+      });
+      expect(result.process.exitCode).toBe(2);
+      expect(result.console.error).toHaveBeenCalledWith('Production stages cannot be seeded');
+    },
+  );
+
+  test.each(['', '-personal', 'personal.stage', 'personal stage'])(
+    'stage 이름 %j의 형식이 잘못되면 종료 코드 2를 반환한다',
+    (stage) => {
+      const result = runSeed([`--stage=${stage}`], {
+        COURSE_DATA_TABLE_NAME: courseTable,
+        GPX_BUCKET_NAME: gpxBucket,
+      });
+      expect(result.process.exitCode).toBe(2);
+      expect(result.console.error).toHaveBeenCalledWith(expect.stringContaining('Set --stage'));
+    },
+  );
+
+  test.each(['seungwoo', 'Personal_Stage-2'])('개인 stage %s에서 dry-run이 성공한다', (stage) => {
+    const table = `ku-swt-${stage}-COURSE_DATA_TABLE`;
+    const bucket = `ku-swt-${stage.toLowerCase()}-gpxbucket`;
+    const result = runSeed(['--stage', stage, '--course-table', table, '--gpx-bucket', bucket, '--dry-run']);
+    expect(result.process.exitCode).toBeUndefined();
+    expect(result.console.log.mock.calls).toEqual([1, 2].map((number) => {
+      const id = `seoultrail_dev_fixture_${number}`;
+      return [`[dry-run] ${table}/${id} and s3://${bucket}/gpx_files/${id}.gpx`];
+    }));
+  });
+
+  test.each([
+    [courseTable, 'ku-swt-seungwoo-gpxbucket', '--course-table'],
+    ['ku-swt-seungwoo-COURSE_DATA_TABLE', gpxBucket, '--gpx-bucket'],
+  ])('개인 stage에서 dev 리소스를 거부한다 (%s, %s)', (table, bucket, option) => {
+    const result = runSeed([
+      '--execute', '--stage', 'seungwoo', '--course-table', table, '--gpx-bucket', bucket,
+    ]);
     expect(result.process.exitCode).toBe(2);
-    expect(result.console.error).toHaveBeenCalledWith('Only the dev stage can be seeded');
+    expect(result.console.error).toHaveBeenCalledWith(expect.stringContaining(option));
   });
 
   test.each([[[]], [['--dry-run']]])('dry-run에서 두 코스와 GPX 경로를 출력한다 (%j)', (args) => {
