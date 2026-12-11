@@ -189,10 +189,7 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
     ]
     resources = [
       "arn:aws:s3:::sst-asset-*/*",
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/history/${var.project_name}/dev*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/dev*",
     ]
   }
 
@@ -337,6 +334,13 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
     effect = "Allow"
     actions = [
       "logs:DescribeLogGroups",
+      "logs:CreateLogDelivery",
+      "logs:GetLogDelivery",
+      "logs:UpdateLogDelivery",
+      "logs:DeleteLogDelivery",
+      "logs:ListLogDeliveries",
+      "logs:PutResourcePolicy",
+      "logs:DescribeResourcePolicies",
       "cloudwatch:DescribeAlarms",
     ]
     resources = ["*"]
@@ -372,6 +376,7 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
     resources = [
       "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/lambda/${var.project_name}-dev-*",
       "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/apigateway/${var.project_name}-dev-*",
+      "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/vendedlogs/apis/${var.project_name}-dev-*",
       "arn:aws:cloudwatch:${local.aws_region}:${local.aws_account_id}:alarm:${var.project_name}-dev-*",
       "arn:aws:sns:${local.aws_region}:${local.aws_account_id}:${var.project_name}-dev-*",
     ]
@@ -447,10 +452,7 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
       "arn:aws:s3:::${var.prod_gpx_bucket_prefix}-*/*",
       "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket",
       "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket/*",
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/history/${var.project_name}/production*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/production*",
     ]
   }
 
@@ -506,9 +508,7 @@ data "aws_iam_policy_document" "github_actions_dev_diff" {
     effect  = "Allow"
     actions = ["s3:GetObject"]
     resources = [
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/dev*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/dev*",
       "arn:aws:s3:::sst-state-*/bootstrap*",
     ]
   }
@@ -624,10 +624,7 @@ data "aws_iam_policy_document" "github_actions_dev_diff" {
       "arn:aws:s3:::${var.prod_gpx_bucket_prefix}-*/*",
       "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket",
       "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket/*",
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/history/${var.project_name}/production*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/production*",
     ]
   }
 }
@@ -687,10 +684,7 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
     ]
     resources = [
       "arn:aws:s3:::sst-asset-*/*",
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/production*",
-      "arn:aws:s3:::sst-state-*/history/${var.project_name}/production*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/production*",
     ]
   }
 
@@ -835,6 +829,13 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
     effect = "Allow"
     actions = [
       "logs:DescribeLogGroups",
+      "logs:CreateLogDelivery",
+      "logs:GetLogDelivery",
+      "logs:UpdateLogDelivery",
+      "logs:DeleteLogDelivery",
+      "logs:ListLogDeliveries",
+      "logs:PutResourcePolicy",
+      "logs:DescribeResourcePolicies",
       "cloudwatch:DescribeAlarms",
       "acm:DescribeCertificate",
       "acm:ListCertificates",
@@ -878,6 +879,7 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
     resources = [
       "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/lambda/${var.project_name}-production-*",
       "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/apigateway/${var.project_name}-production-*",
+      "arn:aws:logs:${local.aws_region}:${local.aws_account_id}:log-group:/aws/vendedlogs/apis/${var.project_name}-production-*",
       "arn:aws:cloudwatch:${local.aws_region}:${local.aws_account_id}:alarm:${var.project_name}-*",
       "arn:aws:sns:${local.aws_region}:${local.aws_account_id}:${var.project_name}-production-*",
     ]
@@ -953,10 +955,7 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
     effect  = "Deny"
     actions = ["s3:*"]
     resources = [
-      "arn:aws:s3:::sst-state-*/app/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/lock/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/summary/${var.project_name}/dev*",
-      "arn:aws:s3:::sst-state-*/history/${var.project_name}/dev*",
+      "arn:aws:s3:::sst-state-*/*/${var.project_name}/dev*",
     ]
   }
 }
