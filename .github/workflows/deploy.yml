@@ -101,3 +101,92 @@ jobs:
               awk '/^\|/' "$RUNNER_TEMP/smoke-output.txt"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: deploy-production
+    needs: deploy-dev
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+
+      - name: Deploy to production
+        id: deploy
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          KMA_API_KEY: ${{ secrets.KMA_API_KEY }}
+          AIRKOREA_API_KEY: ''
+          DURUNUBI_SERVICE_KEY: ${{ secrets.DURUNUBI_SERVICE_KEY }}
+          SEOUL_TRAIL_API_KEY: ${{ secrets.SEOUL_TRAIL_API_KEY }}
+          NMC_HOSPITAL_KEY: ${{ secrets.NMC_HOSPITAL_KEY }}
+          NMC_HOSPITAL_ENDPOINT: ${{ secrets.NMC_HOSPITAL_ENDPOINT }}
+        run: |
+          set -o pipefail
+          trap 'rm -f "$RUNNER_TEMP/sst-deploy-prod.log"' EXIT
+          npx sst deploy --stage production | tee "$RUNNER_TEMP/sst-deploy-prod.log"
+
+          node - "$RUNNER_TEMP/sst-deploy-prod.log" <<'NODE'
+          const { readFileSync, appendFileSync } = require('node:fs');
+          const { stripVTControlCharacters } = require('node:util');
+          const log = stripVTControlCharacters(readFileSync(process.argv[2], 'utf8'));
+          const match = log.match(/^\s*api:\s*(https:\/\/\S+)/m)
+            ?? log.match(/^\s*Api:\s*(https:\/\/\S+)/m);
+
+          if (!match) {
+            console.error('Could not find the deployed API URL in the SST output.');
+            process.exit(1);
+          }
+
+          appendFileSync(process.env.GITHUB_OUTPUT, `api_url=${match[1]}\n`);
+          NODE
+
+      - name: Smoke test
+        id: smoke
+        env:
+          API_URL: ${{ steps.deploy.outputs.api_url }}
+        run: |
+          set -o pipefail
+          node tests/smoke/smoke.js "$API_URL" | tee "$RUNNER_TEMP/smoke-prod-output.txt"
+
+      - name: Deployment summary
+        if: always()
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          DEPLOY_STATUS: ${{ steps.deploy.outcome }}
+          SMOKE_STATUS: ${{ steps.smoke.outcome }}
+          API_URL: ${{ steps.deploy.outputs.api_url }}
+        run: |
+          {
+            printf '## Production deployment\n\n'
+            printf -- '- Commit: %s\n' "$COMMIT_SHA"
+            printf -- '- Stage: production\n'
+            printf -- '- Deploy: %s\n' "$DEPLOY_STATUS"
+            printf -- '- Smoke: %s\n' "$SMOKE_STATUS"
+            printf -- '- API URL: %s\n' "$API_URL"
+
+            if [[ -f "$RUNNER_TEMP/smoke-prod-output.txt" ]]; then
+              printf '\n'
+              awk '/^\|/' "$RUNNER_TEMP/smoke-prod-output.txt"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
