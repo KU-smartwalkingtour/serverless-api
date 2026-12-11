@@ -184,6 +184,9 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
       "s3:GetObject",
       "s3:PutObject",
       "s3:DeleteObject",
+      "s3:GetObjectTagging",
+      "s3:PutObjectTagging",
+      "s3:DeleteObjectTagging",
       "s3:ListMultipartUploadParts",
       "s3:AbortMultipartUpload",
     ]
@@ -506,11 +509,18 @@ data "aws_iam_policy_document" "github_actions_dev_diff" {
   statement {
     sid     = "AllowSstDevStateReadOnly"
     effect  = "Allow"
-    actions = ["s3:GetObject"]
+    actions = ["s3:GetObject", "s3:GetObjectTagging"]
     resources = [
       "arn:aws:s3:::sst-state-*/*/${var.project_name}/dev*",
       "arn:aws:s3:::sst-state-*/bootstrap*",
     ]
+  }
+
+  statement {
+    sid       = "AllowSstAssetTaggingReadOnly"
+    effect    = "Allow"
+    actions   = ["s3:GetObjectTagging"]
+    resources = ["arn:aws:s3:::sst-asset-*/*"]
   }
 
   statement {
@@ -679,6 +689,9 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
       "s3:GetObject",
       "s3:PutObject",
       "s3:DeleteObject",
+      "s3:GetObjectTagging",
+      "s3:PutObjectTagging",
+      "s3:DeleteObjectTagging",
       "s3:ListMultipartUploadParts",
       "s3:AbortMultipartUpload",
     ]
