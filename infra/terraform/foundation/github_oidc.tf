@@ -270,6 +270,8 @@ data "aws_iam_policy_document" "github_actions_dev_deploy" {
       "apigateway:PUT",
       "apigateway:PATCH",
       "apigateway:DELETE",
+      "apigateway:TagResource",
+      "apigateway:UntagResource",
     ]
     resources = ["arn:aws:apigateway:${local.aws_region}::/*"]
   }
@@ -775,6 +777,8 @@ data "aws_iam_policy_document" "github_actions_prod_deploy" {
       "apigateway:PUT",
       "apigateway:PATCH",
       "apigateway:DELETE",
+      "apigateway:TagResource",
+      "apigateway:UntagResource",
     ]
     resources = ["arn:aws:apigateway:${local.aws_region}::/*"]
   }
