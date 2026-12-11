@@ -26,6 +26,8 @@ const {
   weatherKey,
   airQualityKey,
   medicalKey,
+  weatherStaleKey,
+  airQualityStaleKey,
 } = require('../../../services/safety-info/resilience/cacheKeys');
 const {
   buildSafetyProviders,
@@ -479,6 +481,148 @@ describe('캐시 (Cache-Aside)', () => {
   });
 });
 
+describe('stale 캐시로 대신 응답 (#64, D16)', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  test('외부가 실패하면 만료된 값을 주고 onStale을 부른다', async () => {
+    const cache = new InMemorySafetyCache();
+    let fail = false;
+    const inner = new FixedAirQualityProvider(() => {
+      if (fail) throw ProviderUnavailable.of('airQuality', 'timeout');
+      return { grade: 1 };
+    });
+    const wrapped = withCache('AirQualityProvider', inner, {
+      provider: 'airQuality',
+      cache,
+      keyOf: airQualityKey,
+      staleKeyOf: airQualityStaleKey,
+      ttlMs: HOUR,
+    });
+    await wrapped.getCurrent(LOC);
+    jest.advanceTimersByTime(2 * HOUR);
+    fail = true;
+
+    const onStale = jest.fn();
+    await expect(wrapped.getCurrent(LOC, { onStale })).resolves.toEqual({ grade: 1 });
+    expect(onStale).toHaveBeenCalledWith({
+      provider: 'airQuality',
+      expiresAt: new Date(NOW + HOUR).toISOString(),
+      reason: 'timeout',
+    });
+  });
+
+  test('유효한 캐시 적중이나 외부 성공이면 onStale을 부르지 않는다', async () => {
+    const onStale = jest.fn();
+    const { airQualityProvider } = build({ cache: new InMemorySafetyCache() });
+    await airQualityProvider.getCurrent(LOC, { onStale });
+    await airQualityProvider.getCurrent(LOC, { onStale });
+    expect(onStale).not.toHaveBeenCalled();
+  });
+
+  test('차단(circuit open) 중에도 stale 값을 준다', async () => {
+    const breakers = newBreakers();
+    const { airQualityProvider } = build({ cache: new InMemorySafetyCache(), breakers });
+    await airQualityProvider.getCurrent(LOC);
+    jest.advanceTimersByTime(2 * HOUR);
+    breakers.airQuality.open();
+    const onStale = jest.fn();
+    await expect(airQualityProvider.getCurrent(LOC, { onStale })).resolves.toMatchObject({
+      pm10: 31.4,
+    });
+    expect(onStale.mock.calls[0][0].reason).toBe('circuit_open');
+  });
+
+  test('기한 초과(외부 10초 지연)에도 3초에 stale 값을 준다', async () => {
+    const cache = new InMemorySafetyCache();
+    await build({ cache }).airQualityProvider.getCurrent(LOC);
+    jest.advanceTimersByTime(2 * HOUR);
+    const slow = fakeHttp({ [f.OPEN_METEO_URL]: { delayMs: 10000, data: f.openMeteoOk } });
+    const { airQualityProvider } = build({ cache, airHttp: slow });
+
+    const onStale = jest.fn();
+    const started = Date.now();
+    const pending = airQualityProvider.getCurrent(LOC, { onStale });
+    await jest.advanceTimersByTimeAsync(SETTINGS.budgetMs);
+    await expect(pending).resolves.toMatchObject({ pm10: 31.4 });
+    expect(Date.now() - started).toBe(SETTINGS.budgetMs);
+    expect(onStale.mock.calls[0][0].reason).toBe('timeout');
+  });
+
+  test('stale 값도 없으면 원래 실패를 그대로 던진다', async () => {
+    const { airQualityProvider } = build({
+      cache: new InMemorySafetyCache(),
+      airHttp: fakeHttp({ [f.OPEN_METEO_URL]: httpError(400) }),
+    });
+    await expect(airQualityProvider.getCurrent(LOC)).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
+
+  test('보존 기간(만료 + 1일)이 지나면 stale로 쓰지 않는다', async () => {
+    const cache = new InMemorySafetyCache();
+    await build({ cache }).airQualityProvider.getCurrent(LOC);
+    jest.advanceTimersByTime(SETTINGS.ttlMs.airQuality + 24 * HOUR);
+    const { airQualityProvider } = build({
+      cache,
+      airHttp: fakeHttp({ [f.OPEN_METEO_URL]: httpError(400) }),
+    });
+    await expect(airQualityProvider.getCurrent(LOC)).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
+
+  test('ProviderUnavailable이 아닌 오류(코드 결함)는 stale로 덮지 않는다', async () => {
+    const cache = new InMemorySafetyCache();
+    let fail = false;
+    const inner = new FixedAirQualityProvider(() => {
+      if (fail) throw new TypeError('bug');
+      return { grade: 1 };
+    });
+    const wrapped = withCache('AirQualityProvider', inner, {
+      provider: 'airQuality',
+      cache,
+      keyOf: airQualityKey,
+      ttlMs: HOUR,
+    });
+    await wrapped.getCurrent(LOC);
+    jest.advanceTimersByTime(2 * HOUR);
+    fail = true;
+    await expect(wrapped.getCurrent(LOC)).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test('stale 읽기 오류는 삼키고 원래 실패를 던진다 (fail-open)', async () => {
+    const broken = {
+      get: jest.fn().mockRejectedValue(new Error('AccessDenied')),
+      put: jest.fn().mockResolvedValue(),
+    };
+    const inner = new FixedAirQualityProvider(() => {
+      throw ProviderUnavailable.of('airQuality', 'timeout');
+    });
+    const wrapped = withCache('AirQualityProvider', inner, {
+      provider: 'airQuality',
+      cache: broken,
+      keyOf: airQualityKey,
+      ttlMs: HOUR,
+    });
+    await expect(wrapped.getCurrent(LOC)).rejects.toMatchObject({ reason: 'timeout' });
+    expect(broken.get).toHaveBeenCalledWith(expect.any(String), { allowStale: true });
+  });
+
+  test('성공한 값은 시각 칸 키와 stale 키에 같은 만료 시각으로 저장한다', async () => {
+    const cache = new InMemorySafetyCache();
+    const put = jest.spyOn(cache, 'put');
+    await build({ cache }).weatherProvider.getForecast(LOC);
+    expect(put.mock.calls.map(([e]) => e.key)).toEqual([
+      'weather:v1:37.54:127.08:202612102000',
+      'weather:v1:37.54:127.08:latest',
+    ]);
+    expect(new Set(put.mock.calls.map(([e]) => e.expiresAt)).size).toBe(1);
+  });
+
+  test('의료시설은 시각 칸이 없어 같은 키 하나에만 저장한다', async () => {
+    const cache = new InMemorySafetyCache();
+    const put = jest.spyOn(cache, 'put');
+    await build({ cache }).medicalFacilityProvider.search({ sido: '서울특별시' });
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('캐시 키', () => {
   test('날씨: 좌표 0.01° 칸 + 기상청 발표 시각', () => {
     expect(weatherKey(LOC, NOW)).toBe('weather:v1:37.54:127.08:202612102000');
@@ -490,6 +634,12 @@ describe('캐시 키', () => {
 
   test('대기질: 좌표 칸 + KST 시각', () => {
     expect(airQualityKey(LOC, NOW)).toBe('airquality:v1:37.54:127.08:2026-12-10T21');
+  });
+
+  test('stale 키: 시각 칸 없이 좌표 칸만 (#64)', () => {
+    expect(weatherStaleKey(LOC)).toBe('weather:v1:37.54:127.08:latest');
+    expect(airQualityStaleKey(LOC)).toBe('airquality:v1:37.54:127.08:latest');
+    expect(weatherStaleKey({ lon: 'abc', lat: '37' })).toBeNull();
   });
 
   test('의료시설: 조건 순서와 무관, 빈 값 제외', () => {

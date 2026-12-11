@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
-exports[`GET /medical/search HTTP 오류 → 500 UNEXPECTED_ERROR 1`] = `
+exports[`GET /medical/search HTTP 오류 → 503 UNEXPECTED_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -33,13 +33,20 @@ exports[`GET /medical/search HTTP 오류 → 500 UNEXPECTED_ERROR 1`] = `
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "medical=unavailable",
+  "statusCode": 503,
 }
 `;
 
-exports[`GET /medical/search resultCode 오류 → 빈 배열 (#64에서 503으로 바꿀 예정) 1`] = `
+exports[`GET /medical/search resultCode 오류 → 503 UNEXPECTED_ERROR (빈 배열 아님) 1`] = `
 {
-  "body": [],
+  "body": {
+    "error": {
+      "code": "UNEXPECTED_ERROR",
+      "message": "예상치 못한 오류가 발생했습니다.",
+    },
+    "timestamp": "<timestamp>",
+  },
   "calls": [
     {
       "params": {
@@ -53,7 +60,8 @@ exports[`GET /medical/search resultCode 오류 → 빈 배열 (#64에서 503으�
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
   ],
-  "statusCode": 200,
+  "sourceStatus": "medical=unavailable",
+  "statusCode": 503,
 }
 `;
 
@@ -109,6 +117,7 @@ exports[`GET /medical/search 결과 1건(객체) → 배열 1`] = `
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
   ],
+  "sourceStatus": "medical=ok",
   "statusCode": 200,
 }
 `;
@@ -129,6 +138,7 @@ exports[`GET /medical/search 결과 없음 → 빈 배열 1`] = `
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
   ],
+  "sourceStatus": "medical=ok",
   "statusCode": 200,
 }
 `;
@@ -210,6 +220,7 @@ exports[`GET /medical/search 성공: 목록 그대로 반환, 기본 pageNo·num
       "url": "https://nmc.example.test/HsptlAsembySearchService/getHsptlMdcncListInfoInqire",
     },
   ],
+  "sourceStatus": "medical=ok",
   "statusCode": 200,
 }
 `;
@@ -256,10 +267,14 @@ exports[`GET /weather (통합) lat 누락 → 400 1`] = `
 }
 `;
 
-exports[`GET /weather (통합) 날씨 성공, 대기질 hourly 없음 → airQuality null 1`] = `
+exports[`GET /weather (통합) 날씨 성공, 대기질 hourly 없음 → airQuality null, unavailable 1`] = `
 {
   "body": {
     "airQuality": null,
+    "sources": {
+      "airQuality": "unavailable",
+      "weather": "ok",
+    },
     "weather": {
       "humidity": "60",
       "precipitation": "강수없음",
@@ -302,11 +317,12 @@ exports[`GET /weather (통합) 날씨 성공, 대기질 hourly 없음 → airQua
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
+  "sourceStatus": "weather=ok, airQuality=unavailable",
   "statusCode": 200,
 }
 `;
 
-exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 → 200, weather null 1`] = `
+exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 → 200, weather null, unavailable 1`] = `
 {
   "body": {
     "airQuality": {
@@ -314,6 +330,10 @@ exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 �
       "message": "보통 수준의 대기질입니다. 민감한 분들은 주의하세요.",
       "pm10": 31.4,
       "pm25": 18.2,
+    },
+    "sources": {
+      "airQuality": "ok",
+      "weather": "unavailable",
     },
     "weather": null,
   },
@@ -350,6 +370,7 @@ exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 �
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
+  "sourceStatus": "weather=unavailable, airQuality=ok",
   "statusCode": 200,
 }
 `;
@@ -362,6 +383,10 @@ exports[`GET /weather (통합) 날씨·대기질 모두 성공 1`] = `
       "message": "보통 수준의 대기질입니다. 민감한 분들은 주의하세요.",
       "pm10": 31.4,
       "pm25": 18.2,
+    },
+    "sources": {
+      "airQuality": "ok",
+      "weather": "ok",
     },
     "weather": {
       "humidity": "60",
@@ -405,6 +430,7 @@ exports[`GET /weather (통합) 날씨·대기질 모두 성공 1`] = `
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
+  "sourceStatus": "weather=ok, airQuality=ok",
   "statusCode": 200,
 }
 `;
@@ -418,7 +444,7 @@ exports[`GET /weather (통합) 대기질 등급별 메시지 (등급 4) 1`] = `
 }
 `;
 
-exports[`GET /weather (통합) 둘 다 실패 → 500 WEATHER_API_ERROR 1`] = `
+exports[`GET /weather (통합) 둘 다 실패 → 503 WEATHER_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -465,11 +491,12 @@ exports[`GET /weather (통합) 둘 다 실패 → 500 WEATHER_API_ERROR 1`] = `
       "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "weather=unavailable, airQuality=unavailable",
+  "statusCode": 503,
 }
 `;
 
-exports[`GET /weather/airquality HTTP 429 → 429 AIRKOREA_API_ERROR 1`] = `
+exports[`GET /weather/airquality HTTP 429 → 503 AIRKOREA_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -492,7 +519,8 @@ exports[`GET /weather/airquality HTTP 429 → 429 AIRKOREA_API_ERROR 1`] = `
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
     },
   ],
-  "statusCode": 429,
+  "sourceStatus": "airQuality=unavailable",
+  "statusCode": 503,
 }
 `;
 
@@ -544,7 +572,7 @@ exports[`GET /weather/airquality time 빈 배열 → 404 1`] = `
 }
 `;
 
-exports[`GET /weather/airquality 네트워크 오류 → 500 AIRKOREA_API_ERROR 1`] = `
+exports[`GET /weather/airquality 네트워크 오류 → 503 AIRKOREA_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -576,7 +604,8 @@ exports[`GET /weather/airquality 네트워크 오류 → 500 AIRKOREA_API_ERROR 
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "airQuality=unavailable",
+  "statusCode": 503,
 }
 `;
 
@@ -593,6 +622,9 @@ exports[`GET /weather/airquality 성공: 단위 변환된 대기질 1`] = `
     "pm25Value": 18.2,
     "so2Value": 0.0023,
     "source": "Open-Meteo (Units Converted)",
+    "sources": {
+      "airQuality": "ok",
+    },
   },
   "calls": [
     {
@@ -605,6 +637,7 @@ exports[`GET /weather/airquality 성공: 단위 변환된 대기질 1`] = `
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
     },
   ],
+  "sourceStatus": "airQuality=ok",
   "statusCode": 200,
 }
 `;
@@ -636,7 +669,7 @@ exports[`GET /weather/summary 45분 이후에는 같은 시각을 base_time으�
 ]
 `;
 
-exports[`GET /weather/summary 격자 변환 네트워크 오류 → 500 KMA_API_ERROR 1`] = `
+exports[`GET /weather/summary 격자 변환 네트워크 오류 → 503 KMA_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -668,11 +701,12 @@ exports[`GET /weather/summary 격자 변환 네트워크 오류 → 500 KMA_API_
       "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "weather=unavailable",
+  "statusCode": 503,
 }
 `;
 
-exports[`GET /weather/summary 격자 변환 응답 형식 오류 → 500 KMA_API_ERROR 1`] = `
+exports[`GET /weather/summary 격자 변환 응답 형식 오류 → 503 KMA_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -695,7 +729,8 @@ exports[`GET /weather/summary 격자 변환 응답 형식 오류 → 500 KMA_API
       "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "weather=unavailable",
+  "statusCode": 503,
 }
 `;
 
@@ -752,11 +787,12 @@ exports[`GET /weather/summary 성공: 시각별로 묶은 예보 배열 1`] = `
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
+  "sourceStatus": "weather=ok",
   "statusCode": 200,
 }
 `;
 
-exports[`GET /weather/summary 예보 HTTP 오류 → 500 WEATHER_API_ERROR 1`] = `
+exports[`GET /weather/summary 예보 HTTP 오류 → 503 WEATHER_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -814,11 +850,12 @@ exports[`GET /weather/summary 예보 HTTP 오류 → 500 WEATHER_API_ERROR 1`] =
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "weather=unavailable",
+  "statusCode": 503,
 }
 `;
 
-exports[`GET /weather/summary 예보 resultCode 03 → 400 WEATHER_API_ERROR 1`] = `
+exports[`GET /weather/summary 예보 resultCode 03 → 503 WEATHER_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -854,11 +891,12 @@ exports[`GET /weather/summary 예보 resultCode 03 → 400 WEATHER_API_ERROR 1`]
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
-  "statusCode": 400,
+  "sourceStatus": "weather=unavailable",
+  "statusCode": 503,
 }
 `;
 
-exports[`GET /weather/summary 예보 응답 header 없음 → 500 WEATHER_API_ERROR 1`] = `
+exports[`GET /weather/summary 예보 응답 header 없음 → 503 WEATHER_API_ERROR 1`] = `
 {
   "body": {
     "error": {
@@ -894,7 +932,8 @@ exports[`GET /weather/summary 예보 응답 header 없음 → 500 WEATHER_API_ER
       "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
-  "statusCode": 500,
+  "sourceStatus": "weather=unavailable",
+  "statusCode": 503,
 }
 `;
 

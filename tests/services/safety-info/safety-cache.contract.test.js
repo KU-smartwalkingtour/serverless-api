@@ -4,6 +4,8 @@
  * TTL 삭제 전 상태(만료됐지만 남은 항목)를 흉내 내려고 Map에서 항목을 지우지 않는다.
  *
  * 계약 항목은 PR #79(tests/contracts/safetyCache.contract.js)와 같다. #79 병합 뒤 그 하네스에 이 구현들을 등록한다.
+ * #64 (D16, P4 2.1): get(key, { allowStale: true })와 보존 기간(expiresAt + 1일)을 더했다.
+ * 그래서 DynamoDB TTL 속성은 expiresAt이 아니라 expiresAt + 1일이다. #79의 TTL 검사도 이에 맞춰야 한다.
  */
 const { mockClient } = require('aws-sdk-client-mock');
 const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
@@ -17,6 +19,7 @@ const {
 
 const T0 = Date.parse('2026-12-01T09:00:00.000Z');
 const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 const iso = (ms) => new Date(ms).toISOString();
 const TABLE = 'ku-swt-test-SAFETY_CACHE';
 
@@ -127,14 +130,57 @@ describe.each(Object.keys(HARNESSES))('SafetyCache 계약: %s', (kind) => {
     await expect(store.get('')).rejects.toMatchObject({ name: 'ValidationError' });
   });
 
+  describe('allowStale (#64, D16)', () => {
+    test('만료 전에는 { value, expiresAt, stale: false }', async () => {
+      const clock = fakeClock(T0);
+      const { store } = setup(clock);
+      const expiresAt = iso(T0 + 10 * MINUTE);
+      await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+      clock.set(T0 + 9 * MINUTE);
+      await expect(store.get('weather:a', { allowStale: true })).resolves.toEqual({
+        value: { v: 1 },
+        expiresAt,
+        stale: false,
+      });
+    });
+
+    test('만료 뒤에도 보존 기간(1일) 안이면 stale: true로 준다', async () => {
+      const clock = fakeClock(T0);
+      const { store } = setup(clock);
+      const expiresAt = iso(T0 + 10 * MINUTE);
+      await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+      clock.set(T0 + 10 * MINUTE + DAY - 1000);
+      await expect(store.get('weather:a')).resolves.toBeNull();
+      await expect(store.get('weather:a', { allowStale: true })).resolves.toEqual({
+        value: { v: 1 },
+        expiresAt,
+        stale: true,
+      });
+    });
+
+    test('보존 기간이 지나면 저장소에 남아 있어도 null', async () => {
+      const clock = fakeClock(T0);
+      const { store, isStored } = setup(clock);
+      await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt: iso(T0 + 10 * MINUTE) });
+      clock.set(T0 + 10 * MINUTE + DAY);
+      expect(isStored('weather:a')).toBe(true);
+      await expect(store.get('weather:a', { allowStale: true })).resolves.toBeNull();
+    });
+
+    test('없는 키는 null', async () => {
+      const { store } = setup(fakeClock(T0));
+      await expect(store.get('weather:none', { allowStale: true })).resolves.toBeNull();
+    });
+  });
+
   if (kind === 'dynamo') {
-    test('[DynamoDB] TTL 속성은 epoch 초(정수)로 저장한다', async () => {
+    test('[DynamoDB] TTL 속성은 epoch 초(정수)이고 expiresAt + 1일이다 (P4 2.1)', async () => {
       const harness = setup(fakeClock(T0));
       const expiresAt = iso(T0 + 10 * MINUTE + 500);
       await harness.store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
       const ttl = harness.ttlEpochSeconds('weather:a');
       expect(Number.isInteger(ttl)).toBe(true);
-      expect(Math.abs(ttl * 1000 - Date.parse(expiresAt))).toBeLessThan(1000);
+      expect(Math.abs(ttl * 1000 - (Date.parse(expiresAt) + DAY))).toBeLessThan(1000);
     });
   }
 });

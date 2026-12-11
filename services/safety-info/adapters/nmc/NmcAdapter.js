@@ -78,7 +78,7 @@ const toMedicalFacility = (item) => {
 };
 
 const unavailable = (cause, reason) =>
-  // 기존 응답은 500 UNEXPECTED_ERROR였다. 503과 출처 상태는 #64에서 바꾼다.
+  // 응답 본문의 오류 코드는 기존과 같은 UNEXPECTED_ERROR다. HTTP 경계에서 503으로 나간다(#64).
   new ProviderUnavailable('medical', {
     code: ERROR_CODES.UNEXPECTED_ERROR,
     statusCode: 500,
@@ -142,12 +142,12 @@ class NmcAdapter {
 
     const header = result.response?.header;
     if (header?.resultCode !== '00') {
-      // 기존 동작: 오류 응답도 빈 목록. #64(D16)에서 503 또는 stale로 바꾼다.
+      // 오류 응답을 빈 목록으로 주면 "근처 병원 없음"으로 오해된다(D16). 실패로 바꿔 stale 또는 503이 되게 한다.
       logger.warn('NMC API returned error', {
         code: header?.resultCode,
         msg: header?.resultMsg,
       });
-      return [];
+      throw unavailable();
     }
 
     const items = result.response?.body?.items?.item;

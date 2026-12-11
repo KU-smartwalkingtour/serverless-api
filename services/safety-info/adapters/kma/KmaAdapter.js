@@ -129,8 +129,12 @@ class KmaAdapter {
   /** WGS84 좌표 → 기상청 격자 */
   async toGrid(lon, lat, options = {}) {
     if (!this.authKey) {
-      throw unavailable(ERROR_CODES.KMA_API_ERROR, 500, {
-        reason: 'KMA_API_KEY environment variable is not configured',
+      // 설정 누락은 외부 장애가 아니다. reason 'config'이면 HTTP 경계가 503으로 바꾸지 않는다(#64).
+      throw new ProviderUnavailable('weather', {
+        code: ERROR_CODES.KMA_API_ERROR,
+        statusCode: 500,
+        details: { reason: 'KMA_API_KEY environment variable is not configured' },
+        reason: 'config',
       });
     }
 

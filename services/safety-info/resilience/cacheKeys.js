@@ -38,7 +38,21 @@ const airQualityKey = (location, nowMs) => {
   return c ? limit(`airquality:v1:${c}:${kstHour(nowMs)}`) : null;
 };
 
-/** 의료시설: 검색 조건 전체(키 순서 고정). 지역 단위 조건이 대부분이다. */
+/**
+ * stale 키(#64, D16): 시각 칸이 없는 "그 위치의 마지막 값". 외부가 실패하면 여기서 꺼내 stale로 준다.
+ * 날씨·대기질 키는 시각 칸이 바뀌면 달라지므로, 같은 키만으로는 지난 시각의 값을 찾을 수 없다.
+ */
+const weatherStaleKey = (location) => {
+  const c = cell(location);
+  return c ? limit(`weather:v1:${c}:latest`) : null;
+};
+
+const airQualityStaleKey = (location) => {
+  const c = cell(location);
+  return c ? limit(`airquality:v1:${c}:latest`) : null;
+};
+
+/** 의료시설: 검색 조건 전체(키 순서 고정). 지역 단위 조건이 대부분이다. 시각 칸이 없어 stale 키도 같다. */
 const medicalKey = (query) => {
   const entries = Object.entries(query || {})
     .filter(([, v]) => v !== undefined)
@@ -47,4 +61,11 @@ const medicalKey = (query) => {
   return limit(`medical:v1:${JSON.stringify(entries)}`);
 };
 
-module.exports = { weatherKey, airQualityKey, medicalKey, MAX_KEY_LENGTH };
+module.exports = {
+  weatherKey,
+  airQualityKey,
+  medicalKey,
+  weatherStaleKey,
+  airQualityStaleKey,
+  MAX_KEY_LENGTH,
+};
