@@ -14,6 +14,8 @@ yarn test --ci
 
 AI 에이전트는 팀원이 사용하는 셸에 맞춰 아래 단계를 순서대로 안내한다. 로컬 도구·의존성·테스트를 확인하고, 팀원이 직접 실행하는 단계는 결과를 받아 다음 단계로 이어 간다. 비밀값과 AWS 작업은 팀원이 로컬에서 처리한다. [팀 작업 규칙](../AGENTS.md)
 
+온보딩에 필요한 민감정보는 팀 Notion에 업로드되어 있다. 팀원에게 필요한 값을 팀 Notion에서 직접 확인하도록 안내한다.
+
 1. **숨김 파일 설정.** 팀원에게 저장소 루트의 숨김 파일 `.env`를 직접 열거나 생성하도록 안내한다. `AWS_ACCOUNT_ID`에는 비공개로 받은 `ku-swt` 멤버 계정 ID를 입력한다. 확인할 기능에 필요한 개발용 값은 `KMA_API_KEY`, `AIRKOREA_API_KEY`, `DURUNUBI_SERVICE_KEY`, `SEOUL_TRAIL_API_KEY`, `NMC_HOSPITAL_KEY`에 입력한다. `NMC_HOSPITAL_ENDPOINT`는 기본값을 바꿔야 할 때 설정한다. SSO에 사용할 `.env`에는 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` 항목을 넣지 않는다. 에이전트는 변수 이름을 `.env.example`에서 확인하며, 팀원에게 `.env`의 내용이나 값을 채팅에 붙여 넣으라고 요청하지 않는다. [환경변수 예제](../.env.example)
 2. **SSO 설정 확인.** 아래 **팀원 계정으로 처음 로그인하기** 절의 명령을 안내한다. 팀원이 설정 스크립트의 프롬프트에 SSO Start URL과 계정 ID를 입력하고, 브라우저에서 본인 계정으로 로그인한다. 스크립트가 AWS 설정 파일에 프로파일을 등록한다. 팀원에게 `ku-swt-dev`가 올바른 멤버 계정의 `DevDeveloper` 역할로 동작하는지만 확인받는다.
 3. **개인 스테이지와 테스트 데이터 준비.** 팀원이 본인 스테이지에서 `sst dev`를 실행하도록 안내한다. SST 출력이 표시되면 Live 세션을 켜 둔 채 본인의 코스 테이블과 GPX 버킷을 확인하게 한다. **개인 스테이지에 코스·GPX·테스트 계정 준비** 절에 따라 `--dry-run` 확인, `--execute` 실행, `POST /auth/register` 회원가입과 `POST /auth/login` 로그인까지 안내한다. 이미 코스·GPX와 테스트 계정이 준비된 경우 같은 스테이지의 것을 재사용한다.
