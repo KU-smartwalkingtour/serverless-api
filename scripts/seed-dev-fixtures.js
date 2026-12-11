@@ -19,14 +19,32 @@ function readOptions() {
   )?.trim();
   const gpxBucket = (values['gpx-bucket'] ?? process.env.GPX_BUCKET_NAME)?.trim();
 
-  if (values.stage !== 'dev') {
-    throw new Error('Only the dev stage can be seeded');
+  const { stage } = values;
+  const lowerStage = stage.toLowerCase();
+  if (lowerStage === 'prod' || lowerStage.includes('production')) {
+    throw new Error('Production stages cannot be seeded');
   }
-  if (!courseTable || !/^ku-swt-dev-[A-Za-z0-9_.-]+$/.test(courseTable)) {
-    throw new Error('Set --course-table or COURSE_DATA_TABLE_NAME to a ku-swt-dev- table');
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(stage)) {
+    throw new Error('Set --stage to a name starting with a letter or digit and containing only letters, digits, underscores, or hyphens');
   }
-  if (!gpxBucket || gpxBucket.includes('production') || gpxBucket.includes(LEGACY_BUCKET)) {
-    throw new Error('Set --gpx-bucket or GPX_BUCKET_NAME to a non-production GPX bucket');
+
+  const tablePrefix = `ku-swt-${stage}-`;
+  if (
+    !courseTable?.startsWith(tablePrefix)
+    || courseTable.length === tablePrefix.length
+    || !/^[A-Za-z0-9_.-]+$/.test(courseTable)
+    || courseTable.toLowerCase().includes('production')
+  ) {
+    throw new Error(`Set --course-table or COURSE_DATA_TABLE_NAME to a non-production table starting with ${tablePrefix}`);
+  }
+  const bucketPrefix = `ku-swt-${lowerStage}-`;
+  const lowerBucket = gpxBucket?.toLowerCase();
+  if (
+    !gpxBucket?.startsWith(bucketPrefix)
+    || lowerBucket.includes('production')
+    || lowerBucket.includes(LEGACY_BUCKET)
+  ) {
+    throw new Error(`Set --gpx-bucket or GPX_BUCKET_NAME to a non-production GPX bucket starting with ${bucketPrefix} and excluding the legacy bucket name`);
   }
   if (values.execute && values['dry-run']) {
     throw new Error('Choose either --execute or --dry-run');
