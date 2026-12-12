@@ -19,15 +19,10 @@
  * @property {(entry: { key: string, value: any, expiresAt: string }) => Promise<void>} put
  */
 
+const { ValidationError } = require('../shared/errors');
+
 /** 만료 뒤에도 stale로 쓸 수 있게 남겨 두는 기간. 이 기간이 지나면 DynamoDB TTL이 지운다(P4 2.1). */
 const STALE_RETENTION_MS = 24 * 60 * 60 * 1000;
-
-class ValidationError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'ValidationError';
-  }
-}
 
 const ISO_8601_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
