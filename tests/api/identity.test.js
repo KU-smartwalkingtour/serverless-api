@@ -7,6 +7,7 @@
  * 401을 돌려준다. 여기서 기록하는 401은 authorizer 정보 없이 Lambda가 호출됐을 때의 Lambda 응답이다.
  */
 const { USER_ID, awsError, invoke, useFixedClock } = require('../helpers/api-harness');
+const { handler: getProfileHandler } = require('../../services/identity/handler');
 
 const { mockClient } = require('aws-sdk-client-mock');
 const {
@@ -235,16 +236,16 @@ describe('GET /user/profile', () => {
         ExpressionAttributeValues: { ':sk': 'RECENT#' },
       })
       .resolves({ Count: 5 });
-    expect(await invoke(user.handler, route)).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
   });
 
   test('404 사용자 없음', async () => {
     ddbMock.on(GetCommand, userKey('USER_INFO_ITEM')).resolves({});
-    expect(await invoke(user.handler, route)).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
   });
 
   test('401 인증 정보 없음', async () => {
-    expect(await invoke(user.handler, route, { userId: null })).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route, { userId: null })).toMatchSnapshot();
   });
 });
 
@@ -327,15 +328,20 @@ describe('User 핸들러 공통', () => {
     expect(await invoke(user.handler, 'GET /user/unknown')).toMatchSnapshot();
   });
 
-  // GET /user/profile 401과 같은 응답을 User Lambda의 모든 Route가 돌려주는지 확인한다.
+  // GET /user/profile 401과 같은 응답을 /user 아래 모든 Route가 돌려주는지 확인한다.
   test('401 인증 정보 없음: User Lambda 13개 Route 모두 같은 응답', async () => {
     const { routes } = await loadSstConfig();
-    const userRoutes = routes.filter((r) => r.functionName === 'UserFunction');
+    const handlers = {
+      UserFunction: user.handler,
+      IdentityFunction: getProfileHandler,
+      UserActivityFunction: require('../../services/user-activity/handler').handler,
+    };
+    const userRoutes = routes.filter((r) => r.routeKey.includes(' /user/'));
     expect(userRoutes).toHaveLength(13);
 
-    const expected = await invoke(user.handler, 'GET /user/profile', { userId: null });
-    for (const { routeKey } of userRoutes) {
-      const res = await invoke(user.handler, routeKey, {
+    const expected = await invoke(getProfileHandler, 'GET /user/profile', { userId: null });
+    for (const { routeKey, functionName } of userRoutes) {
+      const res = await invoke(handlers[functionName], routeKey, {
         userId: null,
         pathParameters: routeKey.includes('{courseId}') ? { courseId: 'seoultrail_1' } : undefined,
         body: routeKey.startsWith('GET') || routeKey.startsWith('DELETE') ? undefined : {},

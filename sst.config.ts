@@ -108,7 +108,7 @@ export default $config({
       transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
     });
     const safetyCacheEnv = { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name };
-    // Weather, Medical만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
+    // Weather, Medical, SafetyInfo만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
     const safetyCachePermissions = [
       {
         actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
@@ -199,6 +199,21 @@ export default $config({
     // ==========================================================================
     const nodejsConfig = {
       format: "cjs" as const,
+    };
+
+    // ==========================================================================
+    // 아키텍처 베이스라인 (#116, P1 2절): Node.js가 /opt에서 찾는 패키지 경로로 배치한다.
+    // ==========================================================================
+    const dataAccessLayer = new aws.lambda.LayerVersion("DataAccessLayer", {
+      layerName: `ku-swt-${stage}-data-access`,
+      compatibleRuntimes: ["nodejs20.x"],
+      code: new $util.asset.AssetArchive({
+        "nodejs/node_modules/data-access": new $util.asset.FileArchive("layers/data-access/nodejs"),
+      }),
+    });
+    const dataAccessConfig = {
+      layers: [dataAccessLayer.arn],
+      nodejs: { ...nodejsConfig, esbuild: { external: ["data-access"] } },
     };
 
     // ==========================================================================
@@ -320,7 +335,7 @@ export default $config({
       timeout: "15 seconds" as const,
       permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: weatherEnv,
-      nodejs: nodejsConfig,
+      ...dataAccessConfig,
     });
 
     // Courses Function
@@ -350,7 +365,52 @@ export default $config({
       timeout: "15 seconds" as const,
       permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: medicalEnv,
-      nodejs: nodejsConfig,
+      ...dataAccessConfig,
+    });
+
+    // ==========================================================================
+    // 아키텍처 베이스라인 (#116, PORT_CONTRACTS 2절): 대표 경로의 포트별 최소 권한
+    // ==========================================================================
+    const courseCatalogFunction = new sst.aws.Function("CourseCatalogFunction", {
+      ...dataAccessConfig,
+      handler: "services/course-catalog/handler.handler",
+      memory: "256 MB",
+      timeout: "10 seconds",
+      environment: { COURSE_DATA_TABLE_NAME: tableNames.courseData },
+      permissions: [{ actions: ["dynamodb:Scan"], resources: [dynamoDbArns.courseDataTable] }],
+    });
+
+    const userActivityFunction = new sst.aws.Function("UserActivityFunction", {
+      ...dataAccessConfig,
+      handler: "services/user-activity/handler.handler",
+      memory: "256 MB",
+      timeout: "10 seconds",
+      environment: { USER_TABLE_NAME: tableNames.user },
+      permissions: [{ actions: ["dynamodb:GetItem"], resources: [dynamoDbArns.userTable] }],
+    });
+
+    const identityFunction = new sst.aws.Function("IdentityFunction", {
+      ...dataAccessConfig,
+      handler: "services/identity/handler.handler",
+      memory: "256 MB",
+      timeout: "10 seconds",
+      environment: {
+        USER_TABLE_NAME: tableNames.user,
+        USER_COURSE_TABLE_NAME: tableNames.userCourse,
+      },
+      permissions: [
+        { actions: ["dynamodb:GetItem"], resources: [dynamoDbArns.userTable] },
+        { actions: ["dynamodb:Query"], resources: [dynamoDbArns.userCourseTable] },
+      ],
+    });
+
+    const safetyInfoFunction = new sst.aws.Function("SafetyInfoFunction", {
+      ...dataAccessConfig,
+      handler: "services/safety-info/handler.handler",
+      memory: "256 MB",
+      timeout: "15 seconds",
+      environment: { KMA_API_KEY: weatherEnv.KMA_API_KEY, ...safetyCacheEnv },
+      permissions: safetyCachePermissions,
     });
 
     // ==========================================================================
@@ -379,7 +439,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /weather",
-      weatherFunction.arn,
+      safetyInfoFunction.arn,
       {
         auth: {
           jwt: {
@@ -418,7 +478,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /courses/home",
-      coursesFunction.arn,
+      courseCatalogFunction.arn,
       {
         auth: {
           jwt: {
@@ -469,7 +529,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /user/profile",
-      userFunction.arn,
+      identityFunction.arn,
       {
         auth: {
           jwt: {
@@ -532,7 +592,7 @@ export default $config({
 
     api.route(
       "GET /user/stats",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {

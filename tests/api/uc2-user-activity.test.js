@@ -3,6 +3,7 @@
  * describe 이름은 sst.config.ts의 routeKey와 같아야 한다(route-coverage.test.js가 확인).
  */
 const { USER_ID, awsError, invoke, useFixedClock } = require('../helpers/api-harness');
+const { handler: getStatsHandler } = require('../../services/user-activity/handler');
 
 const { mockClient } = require('aws-sdk-client-mock');
 const {
@@ -200,11 +201,11 @@ describe('GET /user/stats', () => {
         Key: { user_id: USER_ID, sort_key: 'USER_ACTIVITY_ITEM' },
       })
       .resolves({ Item: activityItem(USER_ID) });
-    expect(await invoke(handler, route)).toMatchSnapshot();
+    expect(await invoke(getStatsHandler, route)).toMatchSnapshot();
   });
 
   test('200 정상: 기록 없음(기본값)', async () => {
-    expect(await invoke(handler, route)).toMatchSnapshot();
+    expect(await invoke(getStatsHandler, route)).toMatchSnapshot();
   });
 });
 

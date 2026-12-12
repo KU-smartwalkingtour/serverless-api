@@ -15,7 +15,7 @@ const TABLE_NAMES = {
   courseData: 'COURSE_DATA_TABLE',
   userCourse: 'USER_COURSE_TABLE',
 };
-const DOMAIN_FUNCTIONS = [
+const LEGACY_FUNCTIONS = [
   'AuthFunction',
   'CoursesFunction',
   'MedicalFunction',
@@ -35,8 +35,9 @@ function expectResourceBindings({ functions, outputs }, prefix, bucket) {
     },
   });
 
-  expect(Object.keys(functions).sort()).toEqual(DOMAIN_FUNCTIONS);
-  for (const fn of Object.values(functions)) {
+  // 새 함수는 필요한 테이블만 받아 baseline-functions.test.js에서 별도로 검사한다.
+  for (const name of LEGACY_FUNCTIONS) {
+    const fn = functions[name];
     expect(fn.environment).toMatchObject({
       USER_TABLE_NAME: outputs.tables.user,
       AUTH_DATA_TABLE_NAME: outputs.tables.authData,

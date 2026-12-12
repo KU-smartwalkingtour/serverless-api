@@ -3,12 +3,12 @@
  *
  * - production을 포함한 모든 stage: TTL이 켜진 ku-swt-<stage>-SAFETY_CACHE 테이블을 만든다.
  *   캐시는 지워져도 다시 채워지는 데이터라서 운영 원본 테이블과 달리 SST가 관리한다(#107).
- * - Weather, Medical만 이 테이블의 GetItem/PutItem 권한과 SAFETY_CACHE_TABLE_NAME을 받는다.
+ * - Weather, Medical, SafetyInfo만 이 테이블의 GetItem/PutItem 권한과 SAFETY_CACHE_TABLE_NAME을 받는다.
  */
 const { loadSstConfig } = require('../helpers/load-sst-config');
 
 const STAGES = ['dev', 'personal-stage', 'production'];
-const CACHE_FUNCTIONS = ['MedicalFunction', 'WeatherFunction'];
+const CACHE_FUNCTIONS = ['MedicalFunction', 'WeatherFunction', 'SafetyInfoFunction'];
 
 const safetyCacheStatements = (fn) =>
   fn.permissions.filter(({ resources }) =>
@@ -25,7 +25,7 @@ test.each(STAGES)('%s: TTL이 켜진 stage 전용 SAFETY_CACHE 테이블', async
   });
 });
 
-test.each(STAGES)('%s: Weather, Medical만 SAFETY_CACHE를 GetItem/PutItem 한다', async (stage) => {
+test.each(STAGES)('%s: Weather, Medical, SafetyInfo만 SAFETY_CACHE를 GetItem/PutItem 한다', async (stage) => {
   const { functions, tables } = await loadSstConfig({ stage });
   const { name, arn } = tables.SafetyCacheTable;
 

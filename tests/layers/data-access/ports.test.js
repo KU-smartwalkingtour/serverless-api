@@ -1,5 +1,5 @@
 /** PORT_CONTRACTS.md 1절 · #115. 조립할 때 포트 누락을 발견한다. */
-const { PORTS, assertImplements } = require('../../../layers/data-access/nodejs/ports');
+const { PORTS, assertImplements } = require('data-access/ports');
 
 test.each([
   'CourseStore',
@@ -10,9 +10,7 @@ test.each([
   'SafetyCache',
 ])('%s 메모리 구현은 모든 메서드를 제공한다', (name) => {
   const className = 'InMemory' + name;
-  const Store = require('../../../layers/data-access/nodejs/adapters/memory/' + className)[
-    className
-  ];
+  const Store = require('data-access/adapters/memory/' + className)[className];
   const store = new Store();
   expect(assertImplements(name, store)).toBe(store);
   expect(() => assertImplements(name, {})).toThrow(PORTS[name][0]);

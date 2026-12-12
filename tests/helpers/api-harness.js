@@ -10,6 +10,9 @@
 
 // 테스트용 가짜 값. 실제 키가 아니며 .env를 읽지 않는다.
 const TEST_ENV = {
+  COURSE_DATA_TABLE_NAME: 'local-COURSE_DATA_TABLE',
+  USER_TABLE_NAME: 'local-USER_TABLE',
+  USER_COURSE_TABLE_NAME: 'local-USER_COURSE_TABLE',
   LOG_LEVEL: 'silent',
   COGNITO_USER_POOL_ID: 'ap-northeast-2_TESTPOOL',
   COGNITO_CLIENT_ID: 'test-client-id',
