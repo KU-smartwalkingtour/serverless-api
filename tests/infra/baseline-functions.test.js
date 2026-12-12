@@ -1,6 +1,10 @@
 /** #116 · P1 2절, PORT_CONTRACTS 2절. 배포 없이 Route와 포트의 권한 경계를 확인한다. */
+const fs = require('node:fs');
+const path = require('node:path');
 const esbuild = require('esbuild');
 const { loadSstConfig } = require('../helpers/load-sst-config');
+
+const layerDir = path.resolve(__dirname, '../../layers/data-access/nodejs');
 
 const targets = {
   'GET /courses/home': ['CourseCatalogFunction', 'course-catalog'],
@@ -82,7 +86,7 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
         layerName: 'ku-swt-' + stage + '-data-access',
         compatibleRuntimes: ['nodejs20.x'],
         code: {
-          assets: { 'nodejs/node_modules/data-access': { path: 'layers/data-access/nodejs' } },
+          assets: { 'nodejs/node_modules/data-access': { path: layerDir } },
         },
       },
     });
@@ -100,6 +104,14 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       expect(fn.nodejs.esbuild?.external).toEqual(usesLayer ? ['data-access'] : undefined);
     }
   });
+});
+
+test('Layer 아카이브는 실제 data-access 디렉터리의 절대 경로를 사용한다', async () => {
+  const { layers } = await loadSstConfig();
+  const archive = layers.DataAccessLayer.code.assets['nodejs/node_modules/data-access'];
+  expect(path.isAbsolute(archive.path)).toBe(true);
+  expect(archive.path).toBe(layerDir);
+  expect(fs.statSync(archive.path).isDirectory()).toBe(true);
 });
 
 test('esbuild는 data-access 하위 모듈도 함수 번들에서 제외한다', async () => {
