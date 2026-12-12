@@ -1,13 +1,18 @@
 /**
- * PORT_CONTRACTS.md 1절 · #115
+ * PORT_CONTRACTS.md 1절 · #115, #46
  * 목록 커서는 불투명하며 개수는 페이지 제한 없이 사용자별로 집계한다.
+ * 쓰기 결과(created, removed)는 조건부 쓰기의 실제 결과다. 미리 읽어 추측하지 않는다.
+ * 시각은 Date#toISOString() 형식으로 정규화해 저장하며, 해석할 수 없으면 ValidationError다.
  * @typedef {{userId:string, limit?:number, cursor?:string}} ListQuery
  * @typedef {{course_id:string, saved_at:string}} Saved
  * @typedef {{course_id:string, viewed_at:string, updated_at:string}} Recent
  * @typedef {Object} UserCourseStore
- * @property {(input:{userId:string, courseId:string, savedAt:string}) => Promise<void>} save
- * @property {(input:{userId:string, courseId:string}) => Promise<void>} remove
- * @property {(input:{userId:string, courseId:string, viewedAt:string}) => Promise<void>} recordRecent
+ * @property {(input:{userId:string, courseId:string, savedAt:string}) => Promise<{created:boolean}>} save
+ *   SAVED가 없을 때만 만든다. 이미 있으면 최초 saved_at을 유지하고 created:false.
+ * @property {(input:{userId:string, courseId:string}) => Promise<{removed:boolean}>} remove
+ * @property {(input:{userId:string, courseId:string, viewedAt:string}) => Promise<{created:boolean}>} recordRecent
+ *   사용자·코스별 RECENT 하나. 최초 viewed_at 유지, 더 늦은 시각일 때만 updated_at 갱신.
+ * @property {(input:{userId:string, courseId:string}) => Promise<{removed:boolean}>} removeRecent
  * @property {(input:ListQuery) => Promise<{items:Saved[], nextCursor?:string}>} listSaved
  * @property {(input:ListQuery) => Promise<{items:Recent[], nextCursor?:string}>} listRecent
  * @property {(input:{userId:string}) => Promise<{saved_courses_count:number, recent_courses_count:number}>} getCounts
@@ -16,6 +21,7 @@ const METHODS = Object.freeze([
   'save',
   'remove',
   'recordRecent',
+  'removeRecent',
   'listSaved',
   'listRecent',
   'getCounts',

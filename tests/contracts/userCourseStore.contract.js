@@ -1,11 +1,13 @@
 /**
  * UserCourseStore 포트 계약 (PORT_CONTRACTS.md 1절).
  *
- * 포트 (#115):
+ * 포트 (#115, #46):
  *   getCounts({ userId }) → { saved_courses_count, recent_courses_count }
- *   save({ userId, courseId, savedAt })       → void   재요청해도 같은 상태(최초 savedAt 유지)
- *   remove({ userId, courseId })              → void   재요청해도 같은 상태(없는 항목도 오류 없음)
- *   recordRecent({ userId, courseId, viewedAt }) → void 사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영
+ *   save({ userId, courseId, savedAt })       → { created }  재요청해도 같은 상태(최초 savedAt 유지)
+ *   remove({ userId, courseId })              → { removed }  재요청해도 같은 상태(없는 항목도 오류 없음)
+ *   recordRecent({ userId, courseId, viewedAt }) → { created } 사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영
+ *   removeRecent({ userId, courseId })        → { removed }  remove와 같은 규칙으로 RECENT만 지운다
+ *   created/removed는 조건부 쓰기의 실제 결과다. 같은 요청이 동시에 와도 하나만 true다.
  *   listSaved({ userId, limit?, cursor? })    → { items: [{ course_id, saved_at }], nextCursor? }
  *   listRecent({ userId, limit?, cursor? })   → { items: [{ course_id, viewed_at, updated_at }], nextCursor? }  최신순
  *
@@ -18,6 +20,8 @@
  *   'eventualIndex'  settleIndexes(): GSI 반영을 기다린다(DynamoDB Local은 즉시, mock은 지연 해제)
  */
 const { DYNAMO_ONLY, testForDynamo, useHarness } = require('./support/contract');
+
+const ERROR = { name: 'ValidationError' };
 
 const USER = 'user-a';
 const OTHER_USER = 'user-b';
@@ -58,27 +62,67 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
       test('재요청해도 같은 상태: 같은 코스를 두 번 저장해도 항목은 하나이고 최초 savedAt을 유지한다', async () => {
         const { store } = await setup();
 
-        await store.save({ userId: USER, courseId: 'c1', savedAt: at(0) });
-        await store.save({ userId: USER, courseId: 'c1', savedAt: at(5) });
+        await expect(store.save({ userId: USER, courseId: 'c1', savedAt: at(0) })).resolves.toEqual(
+          {
+            created: true,
+          },
+        );
+        await expect(store.save({ userId: USER, courseId: 'c1', savedAt: at(5) })).resolves.toEqual(
+          {
+            created: false,
+          },
+        );
 
         const { items } = await store.listSaved({ userId: USER });
         expect(items).toEqual([{ course_id: 'c1', saved_at: at(0) }]);
       });
 
-      test('재요청해도 같은 상태: 같은 코스를 두 번 삭제해도 오류 없이 삭제된 상태다', async () => {
+      test('동시 저장: 같은 코스를 동시에 저장해도 created는 하나뿐이고 항목도 하나다', async () => {
+        const { store } = await setup();
+
+        const results = await Promise.all(
+          [0, 1, 2].map((minute) =>
+            store.save({ userId: USER, courseId: 'c1', savedAt: at(minute) }),
+          ),
+        );
+
+        expect(results.filter((result) => result.created)).toHaveLength(1);
+        const { items } = await store.listSaved({ userId: USER });
+        expect(items).toHaveLength(1);
+      });
+
+      test('재요청해도 같은 상태: 같은 코스를 두 번 삭제하면 처음만 removed이고 삭제된 상태다', async () => {
         const { store } = await setup();
         await store.save({ userId: USER, courseId: 'c1', savedAt: at(0) });
 
-        await expect(store.remove({ userId: USER, courseId: 'c1' })).resolves.toBeUndefined();
-        await expect(store.remove({ userId: USER, courseId: 'c1' })).resolves.toBeUndefined();
+        await expect(store.remove({ userId: USER, courseId: 'c1' })).resolves.toEqual({
+          removed: true,
+        });
+        await expect(store.remove({ userId: USER, courseId: 'c1' })).resolves.toEqual({
+          removed: false,
+        });
 
         await expect(store.listSaved({ userId: USER })).resolves.toMatchObject({ items: [] });
       });
 
-      test('재요청해도 같은 상태: 저장한 적 없는 코스를 삭제해도 오류 없이 완료한다', async () => {
+      test('재요청해도 같은 상태: 저장한 적 없는 코스를 삭제해도 오류 없이 removed:false다', async () => {
         const { store } = await setup();
 
-        await expect(store.remove({ userId: USER, courseId: 'never' })).resolves.toBeUndefined();
+        await expect(store.remove({ userId: USER, courseId: 'never' })).resolves.toEqual({
+          removed: false,
+        });
+      });
+
+      test('remove는 같은 코스의 최근 기록을 지우지 않는다', async () => {
+        const { store } = await setup();
+        await store.save({ userId: USER, courseId: 'c1', savedAt: at(0) });
+        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(1) });
+
+        await store.remove({ userId: USER, courseId: 'c1' });
+
+        await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
+          items: [{ course_id: 'c1' }],
+        });
       });
 
       test('사용자마다 따로 저장한다: 다른 사용자의 저장 목록에 영향을 주지 않는다', async () => {
@@ -98,12 +142,22 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
     });
 
     describe('recordRecent', () => {
-      test('사용자와 코스마다 RECENT 하나: 같은 코스를 여러 번 기록해도 항목은 하나다', async () => {
+      test('사용자와 코스마다 RECENT 하나: 같은 코스를 여러 번 기록해도 항목은 하나이고 처음만 created다', async () => {
         const { store } = await setup();
 
-        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(0) });
-        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(1) });
-        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(2) });
+        const results = [];
+        for (const minute of [0, 1, 2, 2]) {
+          results.push(
+            await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(minute) }),
+          );
+        }
+
+        expect(results).toEqual([
+          { created: true },
+          { created: false },
+          { created: false },
+          { created: false },
+        ]);
 
         const { items } = await store.listRecent({ userId: USER });
         expect(items).toHaveLength(1);
@@ -129,6 +183,22 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         expect(items).toEqual([{ course_id: 'c1', viewed_at: at(10), updated_at: at(10) }]);
       });
 
+      test('동시 기록: 같은 코스를 동시에 기록해도 created는 하나이고 최초 시각과 가장 늦은 시각이 남는다', async () => {
+        const { store } = await setup();
+
+        const results = await Promise.all(
+          [4, 9, 2].map((minute) =>
+            store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(minute) }),
+          ),
+        );
+
+        expect(results.filter((result) => result.created)).toHaveLength(1);
+        const { items } = await store.listRecent({ userId: USER });
+        expect(items).toHaveLength(1);
+        expect(items[0].updated_at).toBe(at(9));
+        expect(items[0].viewed_at <= items[0].updated_at).toBe(true);
+      });
+
       test('사용자와 코스마다 RECENT 하나: 같은 코스라도 사용자가 다르면 따로 기록한다', async () => {
         const { store } = await setup();
 
@@ -141,6 +211,96 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         await expect(store.listRecent({ userId: OTHER_USER })).resolves.toMatchObject({
           items: [{ course_id: 'c1', viewed_at: at(1), updated_at: at(1) }],
         });
+      });
+    });
+
+    describe('removeRecent', () => {
+      test('재요청해도 같은 상태: 처음만 removed이고 저장 목록에는 영향을 주지 않는다', async () => {
+        const { store } = await setup();
+        await store.save({ userId: USER, courseId: 'c1', savedAt: at(0) });
+        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(1) });
+
+        await expect(store.removeRecent({ userId: USER, courseId: 'c1' })).resolves.toEqual({
+          removed: true,
+        });
+        await expect(store.removeRecent({ userId: USER, courseId: 'c1' })).resolves.toEqual({
+          removed: false,
+        });
+
+        await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({ items: [] });
+        await expect(store.listSaved({ userId: USER })).resolves.toMatchObject({
+          items: [{ course_id: 'c1' }],
+        });
+        expect(await store.getCounts({ userId: USER })).toEqual({
+          saved_courses_count: 1,
+          recent_courses_count: 0,
+        });
+      });
+
+      test('다른 사용자의 최근 기록은 지우지 않는다', async () => {
+        const { store } = await setup();
+        await store.recordRecent({ userId: OTHER_USER, courseId: 'c1', viewedAt: at(1) });
+
+        await expect(store.removeRecent({ userId: USER, courseId: 'c1' })).resolves.toEqual({
+          removed: false,
+        });
+        await expect(store.listRecent({ userId: OTHER_USER })).resolves.toMatchObject({
+          items: [{ course_id: 'c1' }],
+        });
+      });
+
+      test('지운 뒤 다시 기록하면 새 기록으로 만든다', async () => {
+        const { store } = await setup();
+        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(5) });
+        await store.removeRecent({ userId: USER, courseId: 'c1' });
+
+        await expect(
+          store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(2) }),
+        ).resolves.toEqual({ created: true });
+        await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
+          items: [{ course_id: 'c1', viewed_at: at(2), updated_at: at(2) }],
+        });
+      });
+    });
+
+    describe('입력 검사', () => {
+      test.each([
+        ['save', { userId: USER, courseId: 'c1', savedAt: '' }],
+        ['save', { userId: USER, courseId: 'c1', savedAt: 1764579600000 }],
+        ['save', { userId: USER, courseId: '', savedAt: at(0) }],
+        ['recordRecent', { userId: USER, courseId: 'c1', viewedAt: 'not-a-date' }],
+        ['recordRecent', { userId: undefined, courseId: 'c1', viewedAt: at(0) }],
+        ['remove', { userId: USER }],
+        ['removeRecent', { userId: '', courseId: 'c1' }],
+        ['listSaved', { userId: USER, limit: 0 }],
+        ['listRecent', { userId: USER, limit: 1.5 }],
+        ['listRecent', { userId: USER, cursor: 'not-a-cursor' }],
+      ])('%s(%j)는 ValidationError로 거부하고 아무것도 쓰지 않는다', async (method, input) => {
+        const { store } = await setup();
+
+        await expect(store[method](input)).rejects.toMatchObject(ERROR);
+        expect(await store.getCounts({ userId: USER })).toEqual({
+          saved_courses_count: 0,
+          recent_courses_count: 0,
+        });
+      });
+    });
+
+    test('시각은 UTC ISO 문자열로 정규화해 저장하므로 시간대가 달라도 순서 비교가 맞다', async () => {
+      const { store } = await setup();
+
+      await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(5) });
+      // 09:03Z와 같은 시각이므로 09:05Z보다 이르다. 문자열 그대로 비교하면 늦은 시각으로 오인한다.
+      await expect(
+        store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: '2026-12-01T18:03:00+09:00' }),
+      ).resolves.toEqual({ created: false });
+      await store.save({ userId: USER, courseId: 'c1', savedAt: '2026-12-01T18:03:00+09:00' });
+
+      await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
+        items: [{ course_id: 'c1', viewed_at: at(5), updated_at: at(5) }],
+      });
+      await expect(store.listSaved({ userId: USER })).resolves.toMatchObject({
+        items: [{ course_id: 'c1', saved_at: at(3) }],
       });
     });
 
@@ -185,8 +345,34 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         const pages = await readAll(store.listSaved.bind(store), USER, 2);
 
         const ids = pages.flatMap((page) => page.items.map((item) => item.course_id));
-        expect([...ids].sort()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+        expect(ids).toEqual(['c5', 'c4', 'c3', 'c2', 'c1']);
         expect(pages[pages.length - 1].nextCursor ?? null).toBeNull();
+      });
+
+      test('페이지 크기와 개수가 딱 맞으면 마지막 페이지에 nextCursor가 없다', async () => {
+        const { store } = await setup();
+        for (let i = 1; i <= 4; i += 1) {
+          await store.save({ userId: USER, courseId: `c${i}`, savedAt: at(i) });
+        }
+
+        const pages = await readAll(store.listSaved.bind(store), USER, 2);
+
+        expect(pages.map((page) => page.items.length)).toEqual([2, 2]);
+        expect(pages[1].nextCursor ?? null).toBeNull();
+      });
+
+      test('커서로 이어 읽는 사이에 새 기록이 들어와도 이미 읽은 항목을 다시 주지 않는다', async () => {
+        const { store } = await setup();
+        for (let i = 1; i <= 4; i += 1) {
+          await store.save({ userId: USER, courseId: `c${i}`, savedAt: at(i) });
+        }
+
+        const first = await store.listSaved({ userId: USER, limit: 2 });
+        await store.save({ userId: USER, courseId: 'new', savedAt: at(30) });
+        const second = await store.listSaved({ userId: USER, limit: 2, cursor: first.nextCursor });
+
+        expect(first.items.map((item) => item.course_id)).toEqual(['c4', 'c3']);
+        expect(second.items.map((item) => item.course_id)).toEqual(['c2', 'c1']);
       });
 
       test('목록 항목은 코스 ID와 기록 시각만 담는다(코스 상세 합치기는 유스케이스 책임)', async () => {
