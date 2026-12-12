@@ -1,7 +1,8 @@
 /**
  * UserCourseStore 포트 계약 (PORT_CONTRACTS.md 1절).
  *
- * 포트:
+ * 포트 (#115):
+ *   getCounts({ userId }) → { savedCount, recentCount }
  *   save({ userId, courseId, savedAt })       → void   재요청해도 같은 상태(최초 savedAt 유지)
  *   remove({ userId, courseId })              → void   재요청해도 같은 상태(없는 항목도 오류 없음)
  *   recordRecent({ userId, courseId, viewedAt }) → void 사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영
@@ -37,6 +38,21 @@ const readAll = async (list, userId, limit) => {
 function describeUserCourseStoreContract(name, makeHarness, adapter) {
   describe(`UserCourseStore 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
+
+    test('getCounts: 사용자별로 중복과 삭제를 반영해 두 목록의 전체 개수를 센다', async () => {
+      const { store } = await setup();
+      const counts = () => store.getCounts({ userId: USER });
+      expect(await counts()).toEqual({ savedCount: 0, recentCount: 0 });
+      for (const userId of [USER, OTHER_USER]) {
+        for (const courseId of ['a', 'b', 'a']) {
+          await store.save({ userId, courseId, savedAt: at(1) });
+          await store.recordRecent({ userId, courseId, viewedAt: at(2) });
+        }
+      }
+      expect(await counts()).toEqual({ savedCount: 2, recentCount: 2 });
+      await store.remove({ userId: USER, courseId: 'a' });
+      expect(await counts()).toEqual({ savedCount: 1, recentCount: 2 });
+    });
 
     describe('save / remove', () => {
       test('재요청해도 같은 상태: 같은 코스를 두 번 저장해도 항목은 하나이고 최초 savedAt을 유지한다', async () => {

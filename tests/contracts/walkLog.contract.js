@@ -1,7 +1,8 @@
 /**
  * WalkLog 포트 계약 (PORT_CONTRACTS.md 1절).
  *
- * 포트:
+ * 포트 (#115):
+ *   getStats(userId) → { totalKm, updatedAt }
  *   recordOnce({ userId, requestId, km, walkedAt })
  *     → { walk: { userId, requestId, km, walkedAt }, totalKm }
  *
@@ -32,6 +33,21 @@ const walk = (requestId, km, overrides = {}) => ({
 function describeWalkLogContract(name, makeHarness, adapter) {
   describe(`WalkLog 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
+
+    test('getStats: 기록이 없으면 거리 0과 갱신 시각 null을 반환한다', async () => {
+      const { store } = await setup();
+      await expect(store.getStats(USER)).resolves.toEqual({ totalKm: 0, updatedAt: null });
+    });
+
+    test('getStats: 사용자별로 누적하고 중복 요청은 갱신 시각도 바꾸지 않는다', async () => {
+      const { store } = await setup();
+      const walkedAt = '2026-12-02T09:00:00.000Z';
+      await store.recordOnce(walk('a', 1));
+      await store.recordOnce(walk('b', 2.5, { walkedAt }));
+      await store.recordOnce(walk('a', 1));
+      await store.recordOnce(walk('c', 9, { userId: OTHER_USER }));
+      await expect(store.getStats(USER)).resolves.toEqual({ totalKm: 3.5, updatedAt: walkedAt });
+    });
 
     test('처음 받은 요청은 기록하고 저장된 걷기 결과와 누적 거리를 돌려준다', async () => {
       const { store } = await setup();

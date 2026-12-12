@@ -1,3 +1,4 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 /**
  * GpxStore의 가장 단순한 메모리 구현. GPX 원문을 메모리에 두고 읽을 때 파싱·검사한다.
  * 파싱은 AS-IS(src/utils/course/course-gpx.js)와 같은 라이브러리(@tmcw/togeojson, @xmldom/xmldom)를 쓴다.
@@ -5,7 +6,7 @@
 const { gpx } = require('@tmcw/togeojson');
 const { DOMParser } = require('@xmldom/xmldom');
 
-const { DataIntegrityError } = require('../support/errors');
+const { DataIntegrityError } = require('../../shared/errors');
 
 const toPoint = ([lon, lat]) => ({ lat, lon });
 

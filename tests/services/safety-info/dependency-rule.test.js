@@ -1,5 +1,5 @@
 /**
- * #62: 의존 방향 확인 (AGENTS.md 3절, DIP).
+ * #62, #115 (PORT_CONTRACTS.md 1절): 의존 방향 확인 (AGENTS.md 3절, DIP).
  * domain/, application/, ports/는 axios와 @aws-sdk를 import하지 않는다. 외부 호출은 adapters/에만 있다.
  */
 const fs = require('fs');
@@ -14,23 +14,33 @@ const filesIn = (dir) =>
     .filter((p) => p.endsWith('.js'));
 
 const imports = (file) =>
-  [...fs.readFileSync(file, 'utf8').matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map(
+  [...fs.readFileSync(file, 'utf8').matchAll(/require\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map(
     (m) => m[1],
   );
 
 const FORBIDDEN = /^(axios|@aws-sdk\/)/;
 
-test.each(['domain', 'application', 'ports', 'http'])(
-  '%s/는 axios와 @aws-sdk를 import하지 않는다',
-  (layer) => {
-    const offenders = filesIn(path.join(ROOT, layer)).flatMap((file) =>
-      imports(file)
-        .filter((m) => FORBIDDEN.test(m))
-        .map((m) => `${path.relative(ROOT, file)} → ${m}`),
-    );
-    expect(offenders).toEqual([]);
-  },
-);
+const services = fs
+  .readdirSync(path.dirname(ROOT), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name !== 'safety-info')
+  .flatMap((entry) => ['domain', 'application'].map((layer) => path.join('..', entry.name, layer)))
+  .filter((dir) => fs.existsSync(path.join(ROOT, dir)));
+
+test.each([
+  'domain',
+  'application',
+  'ports',
+  'http',
+  '../../layers/data-access/nodejs/ports',
+  ...services,
+])('%s/는 axios와 @aws-sdk를 import하지 않는다', (layer) => {
+  const offenders = filesIn(path.join(ROOT, layer)).flatMap((file) =>
+    imports(file)
+      .filter((m) => FORBIDDEN.test(m))
+      .map((m) => `${path.relative(ROOT, file)} → ${m}`),
+  );
+  expect(offenders).toEqual([]);
+});
 
 test('application/은 구체 어댑터를 import하지 않는다', () => {
   const offenders = filesIn(path.join(ROOT, 'application')).flatMap((file) =>

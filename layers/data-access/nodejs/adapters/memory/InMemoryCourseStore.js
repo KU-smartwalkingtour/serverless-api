@@ -1,3 +1,4 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 /**
  * CourseStore의 가장 단순한 메모리 구현. 계약 테스트와 유스케이스 단위 테스트용이다.
  *
@@ -5,7 +6,7 @@
  * 그래야 "DB 속성을 도메인 객체로 변환·검사" 계약을 메모리 구현도 같은 방식으로 지킨다.
  * 런타임 CourseStore는 읽기 전용이므로 데이터는 생성자로만 넣는다.
  */
-const { DataIntegrityError } = require('../support/errors');
+const { DataIntegrityError } = require('../../shared/errors');
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'hol'];
 

@@ -7,8 +7,7 @@
  * | get(key, { allowStale: true }) | { value, expiresAt, stale } 또는 null | 만료됐어도 보존 기간(expiresAt + 1일) 안이면 stale: true로 준다. 보존 기간이 지나면 null (#64, D16) |
  * | put({ key, value, expiresAt }) | void | expiresAt(UTC ISO 8601 문자열)을 검증해 저장. 실제 삭제 시각(TTL 속성)은 expiresAt + 1일로 어댑터가 정한다 |
  *
- * 설계상 이 포트와 DynamoSafetyCache는 data-access Layer에 둔다(P1). Layer(#43)가 생기기 전까지
- * safety-info 함수 번들에 두고, #43에서 옮긴다.
+ * #115에서 data-access Layer로 이동했다.
  *
  * @typedef {Object} SafetyCacheEntry
  * @property {any} value
@@ -66,4 +65,12 @@ const readEntry = (item, nowMs, { allowStale = false } = {}) => {
   return { value: item.value, expiresAt: new Date(item.expiresAtMs).toISOString(), stale };
 };
 
-module.exports = { ValidationError, parseExpiresAt, assertKey, readEntry, STALE_RETENTION_MS };
+const METHODS = Object.freeze(['get', 'put']);
+module.exports = {
+  METHODS,
+  ValidationError,
+  parseExpiresAt,
+  assertKey,
+  readEntry,
+  STALE_RETENTION_MS,
+};

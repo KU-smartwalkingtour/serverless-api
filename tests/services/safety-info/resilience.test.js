@@ -9,7 +9,7 @@ const {
 const { NmcAdapter } = require('../../../services/safety-info/adapters/nmc/NmcAdapter');
 const {
   InMemorySafetyCache,
-} = require('../../../services/safety-info/adapters/memory/InMemorySafetyCache');
+} = require('../../../layers/data-access/nodejs/adapters/memory/InMemorySafetyCache');
 const {
   FixedWeatherProvider,
   FixedAirQualityProvider,

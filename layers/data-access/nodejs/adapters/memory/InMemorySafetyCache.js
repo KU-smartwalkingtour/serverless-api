@@ -1,3 +1,4 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 const {
   parseExpiresAt,
   assertKey,

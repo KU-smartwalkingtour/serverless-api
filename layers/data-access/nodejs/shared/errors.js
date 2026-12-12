@@ -1,10 +1,4 @@
-/**
- * Store 포트가 던지는 오류 종류.
- *
- * 계약 테스트는 instanceof가 아니라 error.name으로 확인한다. 그래서 DynamoDB 구현이
- * 다른 위치(layers/data-access/nodejs/shared)에 같은 이름의 클래스를 두어도 같은 계약을 통과한다.
- * #43에서 Layer를 만들 때 이 파일을 Layer의 shared/로 옮긴다.
- */
+/** PORT_CONTRACTS.md 1절 · #115. 계약 테스트와 어댑터가 공유하는 오류다. */
 class StoreError extends Error {
   constructor(message, options) {
     super(message, options);

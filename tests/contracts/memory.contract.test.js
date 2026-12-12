@@ -1,11 +1,21 @@
-// SafetyCache는 tests/services/safety-info에서 서비스의 두 구현을 함께 검사한다.
+// SafetyCache는 tests/services/safety-info에서 Layer의 두 구현을 함께 검사한다.
 const { describeCourseStoreContract } = require('./courseStore.contract');
 const { describeGpxStoreContract } = require('./gpxStore.contract');
-const { InMemoryCourseStore } = require('./memory/InMemoryCourseStore');
-const { InMemoryGpxStore } = require('./memory/InMemoryGpxStore');
-const { InMemoryUserCourseStore } = require('./memory/InMemoryUserCourseStore');
-const { InMemoryUserProfileStore } = require('./memory/InMemoryUserProfileStore');
-const { InMemoryWalkLog } = require('./memory/InMemoryWalkLog');
+const {
+  InMemoryCourseStore,
+} = require('../../layers/data-access/nodejs/adapters/memory/InMemoryCourseStore');
+const {
+  InMemoryGpxStore,
+} = require('../../layers/data-access/nodejs/adapters/memory/InMemoryGpxStore');
+const {
+  InMemoryUserCourseStore,
+} = require('../../layers/data-access/nodejs/adapters/memory/InMemoryUserCourseStore');
+const {
+  InMemoryUserProfileStore,
+} = require('../../layers/data-access/nodejs/adapters/memory/InMemoryUserProfileStore');
+const {
+  InMemoryWalkLog,
+} = require('../../layers/data-access/nodejs/adapters/memory/InMemoryWalkLog');
 const { describeUserCourseStoreContract } = require('./userCourseStore.contract');
 const { describeUserProfileStoreContract } = require('./userProfileStore.contract');
 const { describeWalkLogContract } = require('./walkLog.contract');

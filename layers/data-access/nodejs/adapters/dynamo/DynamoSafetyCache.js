@@ -1,3 +1,4 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 const { GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 const {
   parseExpiresAt,
@@ -14,8 +15,6 @@ const {
  * - ttl: DynamoDB TTL 속성. Number 타입 epoch 초. 만료 뒤에도 stale로 쓸 수 있게
  *   expires_at + 1일(STALE_RETENTION_MS)로 둔다(P4 2.1). DynamoDB는 ttl이 지난 뒤에도 며칠까지
  *   항목을 남길 수 있으므로 읽을 때 ttl로 다시 거른다.
- *
- * 설계상 data-access Layer에 둘 어댑터다. #43에서 Layer로 옮긴다.
  */
 class DynamoSafetyCache {
   /**

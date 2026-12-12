@@ -14,7 +14,9 @@
  * 하네스: makeHarness() → { store, cleanup? }
  */
 const { useHarness } = require('./support/contract');
-const { PROFILE_MUTABLE_FIELDS } = require('./support/ports');
+const {
+  PROFILE_MUTABLE_FIELDS,
+} = require('../../layers/data-access/nodejs/ports/UserProfileStore');
 
 const profile = (overrides = {}) => ({
   userId: 'user-a',
