@@ -14,15 +14,116 @@ export default $config({
     };
   },
   async run() {
+    const stage = $app.stage;
+    const isProd = stage === "production";
+    const accountId = process.env.AWS_ACCOUNT_ID;
+
     // ==========================================================================
-    // DynamoDB Tables (기존 테이블 참조)
+    // DynamoDB Tables (운영은 Terraform 관리, 나머지는 stage별 생성)
     // ==========================================================================
-    const dynamoDbArns = {
-      userTable: "arn:aws:dynamodb:ap-northeast-2:*:table/USER_TABLE",
-      authDataTable: "arn:aws:dynamodb:ap-northeast-2:*:table/AUTH_DATA_TABLE",
-      courseDataTable: "arn:aws:dynamodb:ap-northeast-2:*:table/COURSE_DATA_TABLE",
-      userCourseTable: "arn:aws:dynamodb:ap-northeast-2:*:table/USER_COURSE_TABLE",
+    const productionTable = (name: string) => ({
+      name,
+      arn: `arn:aws:dynamodb:ap-northeast-2:*:table/${name}`,
+    });
+
+    const tables = isProd
+      ? {
+          user: productionTable("USER_TABLE"),
+          authData: productionTable("AUTH_DATA_TABLE"),
+          courseData: productionTable("COURSE_DATA_TABLE"),
+          userCourse: productionTable("USER_COURSE_TABLE"),
+        }
+      : {
+          user: new sst.aws.Dynamo("UserTable", {
+            fields: { user_id: "string", sort_key: "string", email: "string" },
+            primaryIndex: { hashKey: "user_id", rangeKey: "sort_key" },
+            globalIndexes: {
+              EmailIndex: { hashKey: "email", projection: "all" },
+            },
+            transform: { table: { name: `ku-swt-${stage}-USER_TABLE` } },
+          }),
+          authData: new sst.aws.Dynamo("AuthDataTable", {
+            fields: {
+              user_id: "string",
+              sort_key: "string",
+              email: "string",
+              token_hash: "string",
+            },
+            primaryIndex: { hashKey: "user_id", rangeKey: "sort_key" },
+            globalIndexes: {
+              TokenHashIndex: { hashKey: "token_hash", projection: "all" },
+              auth_email_index: { hashKey: "email", projection: "all" },
+            },
+            transform: { table: { name: `ku-swt-${stage}-AUTH_DATA_TABLE` } },
+          }),
+          courseData: new sst.aws.Dynamo("CourseDataTable", {
+            fields: { course_id: "string" },
+            primaryIndex: { hashKey: "course_id" },
+            transform: { table: { name: `ku-swt-${stage}-COURSE_DATA_TABLE` } },
+          }),
+          userCourse: new sst.aws.Dynamo("UserCourseTable", {
+            fields: {
+              user_id: "string",
+              sort_key: "string",
+              saved_at: "string",
+              updated_at: "string",
+            },
+            primaryIndex: { hashKey: "user_id", rangeKey: "sort_key" },
+            globalIndexes: {
+              usercourse_saved_at_index: {
+                hashKey: "user_id",
+                rangeKey: "saved_at",
+                projection: "all",
+              },
+              usercourse_updated_at_index: {
+                hashKey: "user_id",
+                rangeKey: "updated_at",
+                projection: "all",
+              },
+            },
+            transform: { table: { name: `ku-swt-${stage}-USER_COURSE_TABLE` } },
+          }),
+        };
+
+    const tableNames = {
+      user: tables.user.name,
+      authData: tables.authData.name,
+      courseData: tables.courseData.name,
+      userCourse: tables.userCourse.name,
     };
+    const dynamoDbArns = {
+      userTable: tables.user.arn,
+      authDataTable: tables.authData.arn,
+      courseDataTable: tables.courseData.arn,
+      userCourseTable: tables.userCourse.arn,
+    };
+
+    // 외부 정보 캐시 (#63, #107, D15). 지워져도 다시 채워지는 데이터라서
+    // 운영 원본 테이블과 달리 production에서도 SST가 stage별로 만든다.
+    // production은 removal: "retain"이라 스택을 지워도 테이블은 남는다.
+    const safetyCacheTable = new sst.aws.Dynamo("SafetyCacheTable", {
+      fields: { cache_key: "string" },
+      primaryIndex: { hashKey: "cache_key" },
+      ttl: "ttl",
+      transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
+    });
+    const safetyCacheEnv = { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name };
+    // Weather, Medical만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
+    const safetyCachePermissions = [
+      {
+        actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
+        resources: [safetyCacheTable.arn],
+      },
+    ];
+
+    const productionGpxBucketName = process.env.GPX_BUCKET_NAME ||
+      (accountId
+        ? `ku-swt-production-gpx-${accountId}-ap-northeast-2-an`
+        : "ku-swt-production-gpx");
+    const gpxBucket = isProd
+      ? { name: productionGpxBucketName, arn: `arn:aws:s3:::${productionGpxBucketName}` }
+      : new sst.aws.Bucket("GpxBucket");
+    const { name: gpxBucketName, arn: gpxBucketArn } = gpxBucket;
 
     // ==========================================================================
     // Cognito User Pool
@@ -37,7 +138,7 @@ export default $config({
           emailConfiguration: {
             emailSendingAccount: "DEVELOPER",
             fromEmailAddress: "KU 둘레길 <no-reply@ku-smartwalkingtour.site>",
-            sourceArn: `arn:aws:ses:ap-northeast-2:${process.env.AWS_ACCOUNT_ID!}:identity/ku-smartwalkingtour.site`
+            sourceArn: `arn:aws:ses:ap-northeast-2:${accountId}:identity/ku-smartwalkingtour.site`
           },
         },
       },
@@ -58,7 +159,10 @@ export default $config({
     // Environment Variables
     // ==========================================================================
     const commonEnv = {
-      // JWT_SECRET // removed as we use Cognito Authorizer
+      USER_TABLE_NAME: tableNames.user,
+      AUTH_DATA_TABLE_NAME: tableNames.authData,
+      COURSE_DATA_TABLE_NAME: tableNames.courseData,
+      USER_COURSE_TABLE_NAME: tableNames.userCourse,
     };
 
     const authEnv = {
@@ -71,10 +175,12 @@ export default $config({
       ...commonEnv,
       KMA_API_KEY: process.env.KMA_API_KEY!,
       AIRKOREA_API_KEY: process.env.AIRKOREA_API_KEY!,
+      ...safetyCacheEnv,
     };
 
     const coursesEnv = {
       ...commonEnv,
+      GPX_BUCKET_NAME: gpxBucketName,
       DURUNUBI_SERVICE_KEY: process.env.DURUNUBI_SERVICE_KEY!,
       SEOUL_TRAIL_API_KEY: process.env.SEOUL_TRAIL_API_KEY!,
     };
@@ -85,6 +191,7 @@ export default $config({
         process.env.NMC_HOSPITAL_ENDPOINT ||
         "http://apis.data.go.kr/B551182/hospInfoServicev2",
       NMC_HOSPITAL_KEY: process.env.NMC_HOSPITAL_KEY!,
+      ...safetyCacheEnv,
     };
 
     // ==========================================================================
@@ -113,13 +220,41 @@ export default $config({
         dynamoDbArns.authDataTable,
         dynamoDbArns.courseDataTable,
         dynamoDbArns.userCourseTable,
-        `${dynamoDbArns.userTable}/index/*`,
-        `${dynamoDbArns.authDataTable}/index/*`,
-        `${dynamoDbArns.courseDataTable}/index/*`,
-        `${dynamoDbArns.userCourseTable}/index/*`,
+        $interpolate`${dynamoDbArns.userTable}/index/*`,
+        $interpolate`${dynamoDbArns.authDataTable}/index/*`,
+        $interpolate`${dynamoDbArns.courseDataTable}/index/*`,
+        $interpolate`${dynamoDbArns.userCourseTable}/index/*`,
       ],
     };
-    
+
+    // Courses Function 전용 (#38, F3): COURSE_DATA는 읽기만 허용한다.
+    // 다른 테이블 권한은 dynamoDbPermissions와 같다. 함수별 최소 권한 전체 적용은 #53(D3)에서 한다.
+    const coursesDynamoDbPermissions = [
+      {
+        actions: dynamoDbPermissions.actions,
+        resources: [
+          dynamoDbArns.userTable,
+          dynamoDbArns.authDataTable,
+          dynamoDbArns.userCourseTable,
+          $interpolate`${dynamoDbArns.userTable}/index/*`,
+          $interpolate`${dynamoDbArns.authDataTable}/index/*`,
+          $interpolate`${dynamoDbArns.userCourseTable}/index/*`,
+        ],
+      },
+      {
+        actions: [
+          "dynamodb:GetItem",
+          "dynamodb:Query",
+          "dynamodb:Scan",
+          "dynamodb:BatchGetItem",
+        ],
+        resources: [
+          dynamoDbArns.courseDataTable,
+          $interpolate`${dynamoDbArns.courseDataTable}/index/*`,
+        ],
+      },
+    ];
+
     // ==========================================================================
     // Cognito Permission
     // ==========================================================================
@@ -151,11 +286,8 @@ export default $config({
     // S3 Permission (GPX Storage)
     // ==========================================================================
     const s3Permissions = {
-      actions: ["s3:GetObject"], // 읽기 권한 (필요시 s3:PutObject 등 추가)
-      resources: [
-        "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket",
-        "arn:aws:s3:::ku-smartwalkingtour-seoultrail-gpxstorage-bucket/*" 
-      ],
+      actions: ["s3:GetObject"],
+      resources: [gpxBucketArn, $interpolate`${gpxBucketArn}/*`],
     };
 
     // Cognito Authorizer 설정
@@ -186,7 +318,7 @@ export default $config({
       handler: "src/functions/weather/index.handler",
       memory: "256 MB" as const,
       timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions],
+      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: weatherEnv,
       nodejs: nodejsConfig,
     });
@@ -196,7 +328,7 @@ export default $config({
       handler: "src/functions/courses/index.handler",
       memory: "256 MB" as const,
       timeout: "10 seconds" as const,
-      permissions: [dynamoDbPermissions, s3Permissions],
+      permissions: [...coursesDynamoDbPermissions, s3Permissions],
       environment: coursesEnv,
       nodejs: nodejsConfig,
     });
@@ -216,7 +348,7 @@ export default $config({
       handler: "src/functions/medical/index.handler",
       memory: "256 MB" as const,
       timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions],
+      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: medicalEnv,
       nodejs: nodejsConfig,
     });
@@ -545,7 +677,7 @@ export default $config({
     // ==========================================================================
     // CloudWatch Alarms (Production Only)
     // ==========================================================================
-    if ($app.stage === "production") {
+    if (isProd) {
       // SNS Topic for alarm notifications
       const alarmTopic = new sst.aws.SnsTopic("AlarmTopic");
 
@@ -606,6 +738,8 @@ export default $config({
     // ==========================================================================
     return {
       api: api.url,
+      gpxBucket: gpxBucketName,
+      tables: tableNames,
     };
   },
 });

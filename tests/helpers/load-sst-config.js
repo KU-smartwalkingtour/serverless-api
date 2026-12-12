@@ -12,12 +12,14 @@ const esbuild = require('esbuild');
 
 const CONFIG_PATH = path.resolve(__dirname, '../../sst.config.ts');
 
-async function loadSstConfig({ stage = 'dev' } = {}) {
+async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
   const source = fs.readFileSync(CONFIG_PATH, 'utf8');
   const { code } = esbuild.transformSync(source, { loader: 'ts', format: 'cjs' });
 
   const functions = {};
   const routes = [];
+  const tables = {};
+  const buckets = {};
 
   class Fn {
     constructor(name, args) {
@@ -31,6 +33,20 @@ async function loadSstConfig({ stage = 'dev' } = {}) {
   const sst = {
     aws: {
       Function: Fn,
+      Dynamo: class {
+        constructor(name, args) {
+          this.name = args?.transform?.table?.name || `ku-swt-${stage}-${name}`;
+          this.arn = `arn:aws:dynamodb:ap-northeast-2:*:table/${this.name}`;
+          tables[name] = { name: this.name, arn: this.arn, args };
+        }
+      },
+      Bucket: class {
+        constructor(name, args) {
+          this.name = args?.transform?.bucket?.bucket || `ku-swt-${stage}-${name.toLowerCase()}`;
+          this.arn = `arn:aws:s3:::${this.name}`;
+          buckets[name] = { name: this.name, arn: this.arn, args };
+        }
+      },
       CognitoUserPool: class {
         constructor() {
           this.id = 'user-pool-id';
@@ -68,7 +84,7 @@ async function loadSstConfig({ stage = 'dev' } = {}) {
   const sandbox = {
     module: { exports: {} },
     exports: {},
-    process: { env: {} },
+    process: { env: { ...env } },
     $config: (cfg) => cfg,
     $interpolate: (strings, ...values) =>
       strings.reduce((acc, s, i) => acc + s + (i < values.length ? values[i] : ''), ''),
@@ -81,7 +97,7 @@ async function loadSstConfig({ stage = 'dev' } = {}) {
 
   const config = sandbox.module.exports.default;
   const outputs = await config.run();
-  return { config, functions, routes, outputs };
+  return { config, functions, routes, tables, buckets, outputs };
 }
 
 module.exports = { loadSstConfig };
