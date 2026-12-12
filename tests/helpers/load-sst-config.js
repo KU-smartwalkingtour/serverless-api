@@ -4,6 +4,8 @@
  * - esbuild로 TypeScript를 CommonJS로 바꾸고, SST 전역($config, sst, $interpolate, $app, aws)을
  *   기록만 하는 가짜 객체로 바꿔 run()을 실행한다.
  * - 배포, sst diff, AWS 호출은 하지 않는다.
+ * - files: { 절대경로: 내용 }을 주면 sst.config.ts가 node:fs로 읽는 그 파일 대신 내용을 쓴다
+ *   (예: Layer 버전 고정표 layers/data-access/pins.json).
  */
 const fs = require('fs');
 const path = require('path');
@@ -12,12 +14,18 @@ const esbuild = require('esbuild');
 
 const CONFIG_PATH = path.resolve(__dirname, '../../sst.config.ts');
 
-async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
+async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
   const source = fs.readFileSync(CONFIG_PATH, 'utf8');
-  const { code } = esbuild.transformSync(source, { loader: 'ts', format: 'cjs' });
+  // vm 샌드박스는 동적 import를 처리하지 못하므로 import()를 require()로 바꾼다.
+  const { code } = esbuild.transformSync(source, {
+    loader: 'ts',
+    format: 'cjs',
+    supported: { 'dynamic-import': false },
+  });
 
   const functions = {};
   const layers = {};
+  const layerOptions = {};
   const routes = [];
   const tables = {};
   const buckets = {};
@@ -83,7 +91,18 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
     },
   };
 
+  const sandboxFs = {
+    ...fs,
+    readFileSync: (file, ...rest) =>
+      Object.prototype.hasOwnProperty.call(files, file) ? files[file] : fs.readFileSync(file, ...rest),
+  };
+  const sandboxRequire = (id) => {
+    if (id === 'fs' || id === 'node:fs') return sandboxFs;
+    throw new Error(`sst.config.ts가 예상하지 못한 모듈을 불러온다: ${id}`);
+  };
+
   const sandbox = {
+    require: sandboxRequire,
     module: { exports: {} },
     exports: {},
     process: { env: { ...env } },
@@ -110,9 +129,12 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
     aws: {
       lambda: {
         LayerVersion: class {
-          constructor(name, args) {
+          constructor(name, args, opts) {
             this.arn = 'layer:' + name;
+            this.layerArn = 'layer-unversioned:' + name;
+            this.version = 'version:' + name;
             layers[name] = args;
+            layerOptions[name] = opts;
           }
         },
       },
@@ -124,7 +146,7 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
 
   const config = sandbox.module.exports.default;
   const outputs = await config.run();
-  return { config, layers, functions, routes, tables, buckets, outputs };
+  return { config, layers, layerOptions, functions, routes, tables, buckets, outputs };
 }
 
 module.exports = { loadSstConfig };

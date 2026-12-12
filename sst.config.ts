@@ -211,10 +211,59 @@ export default $config({
         // Pulumi 엔진은 상대 경로를 .sst/platform 기준으로 해석하므로 프로젝트 루트의 절대 경로를 쓴다.
         "nodejs/node_modules/data-access": new $util.asset.FileArchive(`${$cli.paths.root}/layers/data-access/nodejs`),
       }),
+    }, {
+      // #43(D9): 새 버전을 발행해도 이전 버전을 지우지 않는다. keep·고정 함수가 계속 쓰고, 복귀할 수 있어야 한다.
+      // provider 속성 skipDestroy 대신 Pulumi 리소스 옵션을 쓴다. 옵션 추가만으로는 Layer를 교체(재발행)하지 않는다.
+      retainOnDelete: true,
     });
-    const dataAccessConfig = {
-      layers: [dataAccessLayer.arn],
-      nodejs: { ...nodejsConfig, esbuild: { external: ["data-access"] } },
+
+    // #43(D9): 함수별 Layer 버전 고정. 고정표는 layers/data-access/pins.json이다(Layer 아카이브 밖이라 고정만 바꿔도 새 버전을 발행하지 않는다).
+    // - 값이 없거나 "keep"(기본값): 함수를 처음 만들 때만 이번 배포의 발행본을 연결하고, 이미 있는 함수는
+    //   배포된 Layer 참조를 그대로 둔다(ignoreChanges). 모든 함수가 최신 발행본을 자동으로 따라가지 않는다.
+    // - "published": 이번 배포가 발행한 버전으로 올린다. 기존 함수의 첫 Layer 연결과 새 메서드 승격에 쓴다.
+    // - 양의 정수: 그 번호의 버전에 고정한다(승격·복귀). 번호는 추측하지 않고 실제 발행된 번호만 적는다.
+    // 한 함수의 값만 바꾸면 나머지 함수의 Layer 참조는 그대로다.
+    const dataAccessConsumers = [
+      "AuthFunction",
+      "CoursesFunction",
+      "UserFunction",
+      "WeatherFunction",
+      "MedicalFunction",
+      "CourseCatalogFunction",
+      "UserActivityFunction",
+      "IdentityFunction",
+      "SafetyInfoFunction",
+    ];
+    const { readFileSync } = await import("node:fs");
+    const layerPinsFile = `${$cli.paths.root}/layers/data-access/pins.json`;
+    const layerPins: Record<string, unknown> =
+      JSON.parse(readFileSync(layerPinsFile, "utf8")).stages?.[stage] ?? {};
+    for (const [fn, pin] of Object.entries(layerPins)) {
+      if (!dataAccessConsumers.includes(fn)) {
+        throw new Error(`${layerPinsFile}: ${stage}.${fn}는 data-access Layer를 쓰는 함수가 아니다`);
+      }
+      if (pin !== "keep" && pin !== "published" && !(Number.isSafeInteger(pin) && (pin as number) > 0)) {
+        throw new Error(`${layerPinsFile}: ${stage}.${fn}는 "keep", "published" 또는 양의 정수여야 한다`);
+      }
+    }
+    const dataAccessConfig = (fn: string) => {
+      if (!dataAccessConsumers.includes(fn)) throw new Error(`${fn}는 data-access Layer 소비 함수 목록에 없다`);
+      const pin = layerPins[fn] ?? "keep";
+      const config = {
+        layers: [
+          typeof pin === "number" ? $interpolate`${dataAccessLayer.layerArn}:${pin}` : dataAccessLayer.arn,
+        ],
+        nodejs: { ...nodejsConfig, esbuild: { external: ["data-access"] } },
+      };
+      if (pin !== "keep") return config;
+      return {
+        ...config,
+        transform: {
+          function: (_args: unknown, opts: { ignoreChanges?: string[] }) => {
+            opts.ignoreChanges = [...(opts.ignoreChanges ?? []), "layers"];
+          },
+        },
+      };
     };
 
     // ==========================================================================
@@ -326,7 +375,7 @@ export default $config({
       timeout: "10 seconds" as const,
       permissions: [dynamoDbPermissions, sesPermissions, cognitoPermissions],
       environment: authEnv,
-      nodejs: nodejsConfig,
+      ...dataAccessConfig("AuthFunction"),
     });
 
     // Weather Function
@@ -336,7 +385,7 @@ export default $config({
       timeout: "15 seconds" as const,
       permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: weatherEnv,
-      ...dataAccessConfig,
+      ...dataAccessConfig("WeatherFunction"),
     });
 
     // Courses Function
@@ -346,7 +395,7 @@ export default $config({
       timeout: "10 seconds" as const,
       permissions: [...coursesDynamoDbPermissions, s3Permissions],
       environment: coursesEnv,
-      nodejs: nodejsConfig,
+      ...dataAccessConfig("CoursesFunction"),
     });
 
     // User Function
@@ -356,7 +405,7 @@ export default $config({
       timeout: "10 seconds" as const,
       permissions: [dynamoDbPermissions],
       environment: authEnv,
-      nodejs: nodejsConfig,
+      ...dataAccessConfig("UserFunction"),
     });
 
     // Medical Function
@@ -366,14 +415,14 @@ export default $config({
       timeout: "15 seconds" as const,
       permissions: [dynamoDbPermissions, ...safetyCachePermissions],
       environment: medicalEnv,
-      ...dataAccessConfig,
+      ...dataAccessConfig("MedicalFunction"),
     });
 
     // ==========================================================================
     // 아키텍처 베이스라인 (#116, PORT_CONTRACTS 2절): 대표 경로의 포트별 최소 권한
     // ==========================================================================
     const courseCatalogFunction = new sst.aws.Function("CourseCatalogFunction", {
-      ...dataAccessConfig,
+      ...dataAccessConfig("CourseCatalogFunction"),
       handler: "services/course-catalog/handler.handler",
       memory: "256 MB",
       timeout: "10 seconds",
@@ -382,7 +431,7 @@ export default $config({
     });
 
     const userActivityFunction = new sst.aws.Function("UserActivityFunction", {
-      ...dataAccessConfig,
+      ...dataAccessConfig("UserActivityFunction"),
       handler: "services/user-activity/handler.handler",
       memory: "256 MB",
       timeout: "10 seconds",
@@ -391,7 +440,7 @@ export default $config({
     });
 
     const identityFunction = new sst.aws.Function("IdentityFunction", {
-      ...dataAccessConfig,
+      ...dataAccessConfig("IdentityFunction"),
       handler: "services/identity/handler.handler",
       memory: "256 MB",
       timeout: "10 seconds",
@@ -406,7 +455,7 @@ export default $config({
     });
 
     const safetyInfoFunction = new sst.aws.Function("SafetyInfoFunction", {
-      ...dataAccessConfig,
+      ...dataAccessConfig("SafetyInfoFunction"),
       handler: "services/safety-info/handler.handler",
       memory: "256 MB",
       timeout: "15 seconds",
@@ -800,6 +849,8 @@ export default $config({
     return {
       api: api.url,
       gpxBucket: gpxBucketName,
+      // #43: 이번 배포가 발행한(또는 유지한) data-access Layer 버전. 고정 번호는 이 값에서 확인한다.
+      dataAccessLayerVersion: dataAccessLayer.version,
       tables: tableNames,
     };
   },
