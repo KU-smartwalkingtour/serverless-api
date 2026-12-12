@@ -5,6 +5,19 @@
  */
 const { NotFoundError, ValidationError } = require('../../shared/errors');
 const { PROFILE_MUTABLE_FIELDS } = require('../../ports/UserProfileStore');
+const { profileOf, settingsOf } = require('../../shared/profile');
+
+// 기존 호출자가 넘기는 입력 이름도 계속 받는다.
+const aliases = new Map([
+  ['isActive', 'is_active'],
+  ['createdAt', 'created_at'],
+  ['deactivatedAt', 'deleted_at'],
+  ['distanceUnit', 'distance_unit'],
+  ['isDarkModeEnabled', 'is_dark_mode_enabled'],
+  ['allowLocationStorage', 'allow_location_storage'],
+]);
+const normalize = (input) =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [aliases.get(key) ?? key, value]));
 
 class InMemoryUserProfileStore {
   constructor() {
@@ -13,18 +26,19 @@ class InMemoryUserProfileStore {
 
   async get(userId) {
     const stored = this.profiles.get(userId);
-    return stored ? structuredClone(stored) : null;
+    return stored ? profileOf(stored) : null;
   }
 
   async create(profile) {
     if (!this.profiles.has(profile.userId)) {
-      this.profiles.set(profile.userId, structuredClone(profile));
+      this.profiles.set(profile.userId, normalize(structuredClone(profile)));
     }
     return this.get(profile.userId);
   }
 
   async update({ userId, changes }) {
-    const notAllowed = Object.keys(changes).filter(
+    const fields = normalize(changes);
+    const notAllowed = Object.keys(fields).filter(
       (field) => !PROFILE_MUTABLE_FIELDS.includes(field),
     );
     if (notAllowed.length > 0) {
@@ -34,8 +48,9 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
-    this.profiles.set(userId, { ...stored, ...structuredClone(changes) });
-    return this.get(userId);
+    const updated = { ...stored, ...structuredClone(fields) };
+    this.profiles.set(userId, updated);
+    return settingsOf(updated);
   }
 
   async deactivate({ userId, at }) {
@@ -43,8 +58,9 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
-    this.profiles.set(userId, { ...stored, isActive: false, deactivatedAt: at });
-    return this.get(userId);
+    const state = { is_active: false, deleted_at: at };
+    this.profiles.set(userId, { ...stored, ...state });
+    return { ...profileOf(stored), ...state };
   }
 }
 

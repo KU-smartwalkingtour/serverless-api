@@ -51,14 +51,14 @@ class InMemoryUserCourseStore {
 
   async getCounts({ userId }) {
     const count = (rows) => [...rows.values()].filter((row) => row.userId === userId).length;
-    return { savedCount: count(this.saved), recentCount: count(this.recent) };
+    return { saved_courses_count: count(this.saved), recent_courses_count: count(this.recent) };
   }
 
   async listSaved({ userId, limit, cursor }) {
     const rows = [...this.saved.values()]
       .filter((row) => row.userId === userId)
       .sort(newestFirst('savedAt'))
-      .map(({ courseId, savedAt }) => ({ courseId, savedAt }));
+      .map(({ courseId, savedAt }) => ({ course_id: courseId, saved_at: savedAt }));
     return page(rows, { limit, cursor });
   }
 
@@ -66,7 +66,11 @@ class InMemoryUserCourseStore {
     const rows = [...this.recent.values()]
       .filter((row) => row.userId === userId)
       .sort(newestFirst('updatedAt'))
-      .map(({ courseId, viewedAt, updatedAt }) => ({ courseId, viewedAt, updatedAt }));
+      .map(({ courseId, viewedAt, updatedAt }) => ({
+        course_id: courseId,
+        viewed_at: viewedAt,
+        updated_at: updatedAt,
+      }));
     return page(rows, { limit, cursor });
   }
 }

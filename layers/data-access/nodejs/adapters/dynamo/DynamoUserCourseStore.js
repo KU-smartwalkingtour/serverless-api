@@ -28,11 +28,11 @@ class DynamoUserCourseStore {
   }
 
   async getCounts({ userId }) {
-    const [savedCount, recentCount] = await Promise.all([
+    const [saved_courses_count, recent_courses_count] = await Promise.all([
       this.#count(userId, 'SAVED#'),
       this.#count(userId, 'RECENT#'),
     ]);
-    return { savedCount, recentCount };
+    return { saved_courses_count, recent_courses_count };
   }
 }
 

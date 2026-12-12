@@ -4,13 +4,14 @@
  * 포트:
  *   getCoordinates(courseId) → Array<{ lat: number, lon: number }> | null
  *
- * 저장 형식(GPX)의 파싱과 검사는 어댑터가 맡는다. 기존 API 응답 모양으로 바꾸는 일(반올림 등)은
- * 유스케이스가 맡으므로 이 계약은 좌표 값과 순서만 확인한다.
+ * #115 기존 API와 같은 정밀도와 순서를 유지한다.
  * 없는 코스는 null이다(AS-IS: S3 NoSuchKey → null → 404).
  *
  * 하네스: makeHarness({ files }) → { store, cleanup? }
  *   files { [courseId]: string } 코스별 GPX 원문. 하네스가 저장소(S3 등)에 미리 넣는다.
  */
+const { gpxXml } = require('../fixtures/courses');
+const { getCoordinatesFromGpx } = require('../../src/utils/course/course-gpx');
 const { useHarness } = require('./support/contract');
 
 const gpx = (segments) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -36,20 +37,14 @@ function describeGpxStoreContract(name, makeHarness) {
     test('저장 형식은 어댑터에서 파싱: GPX를 순서대로 { lat, lon } 좌표 목록으로 바꾼다', async () => {
       const { store } = await setup({
         files: {
-          seoultrail_1: gpx([
-            [
-              [37.6872, 127.0464],
-              [37.688012, 127.047123],
-              [37.689145, 127.048234],
-            ],
-          ]),
+          seoultrail_1: gpxXml,
         },
       });
 
       await expect(store.getCoordinates('seoultrail_1')).resolves.toEqual([
         { lat: 37.6872, lon: 127.0464 },
         { lat: 37.688012, lon: 127.047123 },
-        { lat: 37.689145, lon: 127.048234 },
+        { lat: 37.689146, lon: 127.048235 },
       ]);
     });
 
@@ -106,16 +101,11 @@ function describeGpxStoreContract(name, makeHarness) {
       ],
       ['XML이 아닌 내용', 'this is not gpx'],
       ['좌표가 하나도 없는 GPX', gpx([])],
-    ])(
-      '저장 형식은 어댑터에서 검사: %s는 DataIntegrityError로 거부한다',
-      async (_label, content) => {
-        const { store } = await setup({ files: { broken: content } });
+    ])('%s도 기존 GPX 파서와 같은 결과를 반환한다', async (_label, content) => {
+      const { store } = await setup({ files: { broken: content } });
 
-        await expect(store.getCoordinates('broken')).rejects.toMatchObject({
-          name: 'DataIntegrityError',
-        });
-      },
-    );
+      expect(await store.getCoordinates('broken')).toEqual(await getCoordinatesFromGpx(content));
+    });
   });
 }
 

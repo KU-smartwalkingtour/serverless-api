@@ -1,6 +1,8 @@
 /** PORT_CONTRACTS.md 1절 · #115. 프로필 설정 기본값은 기존 getProfile과 일치시킨다. */
 const { GetCommand } = require('@aws-sdk/lib-dynamodb');
 
+const { profileOf } = require('../../shared/profile');
+
 class DynamoUserProfileStore {
   constructor({ client, tableName }) {
     if (!tableName) throw new Error('DynamoUserProfileStore requires tableName');
@@ -15,19 +17,7 @@ class DynamoUserProfileStore {
         Key: { user_id: userId, sort_key: 'USER_INFO_ITEM' },
       }),
     );
-    if (!Item) return null;
-    return {
-      userId: Item.user_id,
-      email: Item.email,
-      nickname: Item.nickname,
-      language: Item.language || 'ko',
-      distanceUnit: Item.distance_unit || 'km',
-      isDarkModeEnabled: Item.is_dark_mode_enabled || false,
-      allowLocationStorage: Item.allow_location_storage || false,
-      isActive: Item.is_active,
-      createdAt: Item.created_at,
-      ...(Item.deleted_at && { deactivatedAt: Item.deleted_at }),
-    };
+    return Item ? profileOf(Item) : null;
   }
 }
 

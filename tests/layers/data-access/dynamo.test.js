@@ -48,7 +48,7 @@ afterAll(() => {
   client.destroy();
 });
 
-test('search는 빈 페이지를 지나 마지막 코스까지 메모리 구현과 같은 요약으로 변환한다', async () => {
+test('search는 빈 페이지를 지나 마지막 코스까지 메모리 구현과 같은 행으로 변환한다', async () => {
   const rows = courseList();
   const first = { course_id: 'first' };
   const second = { course_id: 'second' };
@@ -69,24 +69,15 @@ test('search는 빈 페이지를 지나 마지막 코스까지 메모리 구현�
   ]);
 });
 
-test('search는 getAllCourses와 같은 난이도를 골라 요약 필드만 반환한다', async () => {
-  mock.on(ScanCommand).resolves({ Items: courseList() });
-  const filter = { difficulty: '상' };
-  const rows = await getAllCourses(filter);
-  expect(rows.length).toBeGreaterThan(0);
-  expect(await courses.search(filter)).toEqual(
-    rows.map((row) => ({
-      id: row.course_id,
-      name: row.course_name,
-      provider: row.provider,
-      difficulty: row.course_difficulty,
-      lengthKm: Number(row.course_length),
-      durationMin: Number(row.course_duration),
-      start: { lat: row.start_lat, lon: row.start_lon },
-      thumbnailUrl: row.thumbnail_url,
-    })),
-  );
-});
+test.each([{}, { difficulty: '상' }])(
+  'search는 getAllCourses와 같은 코스 행을 반환한다 (%j)',
+  async (filter) => {
+    mock.on(ScanCommand).resolves({ Items: courseList() });
+    const rows = await getAllCourses(filter);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(await courses.search(filter)).toEqual(rows);
+  },
+);
 
 test('search는 첫 페이지가 비어 있어도 다음 Scan의 실패를 전파한다', async () => {
   const cursor = { course_id: 'a' };
@@ -97,11 +88,19 @@ test('search는 첫 페이지가 비어 있어도 다음 Scan의 실패를 전�
   expect(inputs(ScanCommand)[1].ExclusiveStartKey).toEqual(cursor);
 });
 
-test('search는 잘못된 거리를 숨기지 않는다', async () => {
-  mock
-    .on(ScanCommand)
-    .resolves({ Items: [{ course_id: 'bad', course_difficulty: '중', course_length: '?' }] });
-  await expect(courses.search()).rejects.toMatchObject({ name: 'DataIntegrityError' });
+test('search는 문자열과 null을 변환하지 않고 키 구조만 제외한다', async () => {
+  const rows = [null, '12.5', '?'].map((course_length, i) => ({
+    course_id: String(i),
+    course_length,
+  }));
+  mock.on(ScanCommand).resolves({
+    Items: [
+      ...rows.map((row) => ({ ...row, SK: 'key', sort_key: 'key' })),
+      { PK: 'user', course_id: 'ignored' },
+      {},
+    ],
+  });
+  expect(await courses.search()).toStrictEqual(rows);
 });
 
 test('getCounts는 두 접두사의 페이지 키와 합계를 독립적으로 관리한다', async () => {
@@ -121,7 +120,10 @@ test('getCounts는 두 접두사의 페이지 키와 합계를 독립적으로 �
     .on(QueryCommand, query('RECENT#'))
     .resolvesOnce({ Count: 0, LastEvaluatedKey: recent })
     .resolves({ Count: 4 });
-  expect(await counts.getCounts({ userId })).toEqual({ savedCount: 5, recentCount: 4 });
+  expect(await counts.getCounts({ userId })).toEqual({
+    saved_courses_count: 5,
+    recent_courses_count: 4,
+  });
   const calls = inputs(QueryCommand);
   expect(calls).toHaveLength(4);
   expect(calls).toEqual(
@@ -147,13 +149,16 @@ test('프로필이 없으면 null이고 저장·최근 기록이 없으면 각�
   mock.on(GetCommand).resolves({});
   mock.on(QueryCommand).resolves({ Count: 0 });
   expect(await profiles.get(userId)).toBeNull();
-  expect(await counts.getCounts({ userId })).toEqual({ savedCount: 0, recentCount: 0 });
+  expect(await counts.getCounts({ userId })).toEqual({
+    saved_courses_count: 0,
+    recent_courses_count: 0,
+  });
 });
 
 test.each([
   {},
   { language: 'en', distance_unit: 'mi', is_dark_mode_enabled: true, allow_location_storage: true },
-])('프로필과 개수로 기존 getProfile 응답을 재구성한다 (%j)', async (settings) => {
+])('프로필과 개수를 합치면 기존 getProfile 응답과 같다 (%j)', async (settings) => {
   const Key = { user_id: userId, sort_key: 'USER_INFO_ITEM' };
   const Item = {
     ...Key,
@@ -169,18 +174,8 @@ test.each([
   }));
   const profile = await profiles.get(userId);
   expect(inputs(GetCommand)).toEqual([{ TableName: 'users-test', Key }]);
-  expect(profile).toMatchObject({ userId, isActive: true, createdAt: Item.created_at });
-  const { savedCount, recentCount } = await counts.getCounts({ userId });
-  expect({
-    email: profile.email,
-    nickname: profile.nickname,
-    language: profile.language,
-    distance_unit: profile.distanceUnit,
-    is_dark_mode_enabled: profile.isDarkModeEnabled,
-    allow_location_storage: profile.allowLocationStorage,
-    saved_courses_count: savedCount,
-    recent_courses_count: recentCount,
-  }).toEqual(await getProfile(userId));
+  const courseCounts = await counts.getCounts({ userId });
+  expect({ ...profile, ...courseCounts }).toEqual(await getProfile(userId));
 });
 
 test.each([
@@ -188,13 +183,11 @@ test.each([
   { user_id: userId, total_walk_distance_km: 12.5, updated_at: '2026-12-01T09:00:00Z' },
 ])('활동 항목 유무에 따라 기존 getStats와 같은 거리와 시각을 준다 (%j)', async (Item) => {
   mock.on(GetCommand).resolves({ Item });
-  const { totalKm, updatedAt } = await walks.getStats(userId);
+  const stats = await walks.getStats(userId);
   expect(inputs(GetCommand)).toEqual([
     { TableName: 'users-test', Key: { user_id: userId, sort_key: 'USER_ACTIVITY_ITEM' } },
   ]);
-  expect({ user_id: userId, total_walk_distance_km: totalKm, updated_at: updatedAt }).toEqual(
-    await getStats(userId),
-  );
+  expect(stats).toEqual(await getStats(userId));
 });
 
 test('SafetyCache는 같은 키로 읽고 쓰며 만료 다음 날을 TTL 초 단위로 저장한다', async () => {

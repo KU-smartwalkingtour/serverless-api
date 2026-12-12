@@ -15,7 +15,11 @@ class DynamoWalkLog {
         Key: { user_id: userId, sort_key: 'USER_ACTIVITY_ITEM' },
       }),
     );
-    return { totalKm: Item?.total_walk_distance_km || 0, updatedAt: Item?.updated_at || null };
+    return {
+      user_id: Item ? Item.user_id : userId,
+      total_walk_distance_km: Item?.total_walk_distance_km || 0,
+      updated_at: Item?.updated_at || null,
+    };
   }
 }
 

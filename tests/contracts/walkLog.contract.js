@@ -2,9 +2,9 @@
  * WalkLog 포트 계약 (PORT_CONTRACTS.md 1절).
  *
  * 포트 (#115):
- *   getStats(userId) → { totalKm, updatedAt }
+ *   getStats(userId) → { user_id, total_walk_distance_km, updated_at }
  *   recordOnce({ userId, requestId, km, walkedAt })
- *     → { walk: { userId, requestId, km, walkedAt }, totalKm }
+ *     → { new_total }
  *
  * 같은 요청(같은 userId·requestId·내용)은 한 번만 반영하고, 다시 오면 처음 결과를 돌려준다.
  * 같은 requestId에 다른 내용(km, walkedAt)이 오면 ConflictError다.
@@ -36,7 +36,11 @@ function describeWalkLogContract(name, makeHarness, adapter) {
 
     test('getStats: 기록이 없으면 거리 0과 갱신 시각 null을 반환한다', async () => {
       const { store } = await setup();
-      await expect(store.getStats(USER)).resolves.toEqual({ totalKm: 0, updatedAt: null });
+      await expect(store.getStats(USER)).resolves.toEqual({
+        user_id: USER,
+        total_walk_distance_km: 0,
+        updated_at: null,
+      });
     });
 
     test('getStats: 사용자별로 누적하고 중복 요청은 갱신 시각도 바꾸지 않는다', async () => {
@@ -46,15 +50,18 @@ function describeWalkLogContract(name, makeHarness, adapter) {
       await store.recordOnce(walk('b', 2.5, { walkedAt }));
       await store.recordOnce(walk('a', 1));
       await store.recordOnce(walk('c', 9, { userId: OTHER_USER }));
-      await expect(store.getStats(USER)).resolves.toEqual({ totalKm: 3.5, updatedAt: walkedAt });
+      await expect(store.getStats(USER)).resolves.toEqual({
+        user_id: USER,
+        total_walk_distance_km: 3.5,
+        updated_at: walkedAt,
+      });
     });
 
-    test('처음 받은 요청은 기록하고 저장된 걷기 결과와 누적 거리를 돌려준다', async () => {
+    test('처음 받은 요청은 기록하고 POST 응답의 new_total만 반환한다', async () => {
       const { store } = await setup();
 
       await expect(store.recordOnce(walk('r1', 1.5))).resolves.toEqual({
-        walk: { userId: USER, requestId: 'r1', km: 1.5, walkedAt: WALKED_AT },
-        totalKm: 1.5,
+        new_total: 1.5,
       });
     });
 
@@ -64,7 +71,7 @@ function describeWalkLogContract(name, makeHarness, adapter) {
       await store.recordOnce(walk('r1', 1.5));
       const result = await store.recordOnce(walk('r2', 2.25));
 
-      expect(result.totalKm).toBe(3.75);
+      expect(result.new_total).toBe(3.75);
     });
 
     test('같은 요청은 한 번만 반영: 같은 requestId·같은 내용을 다시 보내면 처음 결과를 돌려주고 누적 거리는 그대로다', async () => {
@@ -75,7 +82,8 @@ function describeWalkLogContract(name, makeHarness, adapter) {
       const next = await store.recordOnce(walk('r2', 1));
 
       expect(retry).toEqual(first);
-      expect(next.totalKm).toBe(2.5);
+      expect(await store.recordOnce(walk('r1', 1.5))).toEqual(first);
+      expect(next.new_total).toBe(2.5);
     });
 
     test('같은 요청은 한 번만 반영: 같은 요청이 동시에 두 번 와도 한 번만 더한다', async () => {
@@ -88,7 +96,7 @@ function describeWalkLogContract(name, makeHarness, adapter) {
       const next = await store.recordOnce(walk('r2', 1));
 
       expect(results.filter((result) => result.status === 'fulfilled').length).toBeGreaterThan(0);
-      expect(next.totalKm).toBe(2.5);
+      expect(next.new_total).toBe(2.5);
     });
 
     test.each([
@@ -105,7 +113,7 @@ function describeWalkLogContract(name, makeHarness, adapter) {
         });
 
         const next = await store.recordOnce(walk('r2', 1));
-        expect(next.totalKm).toBe(2.5);
+        expect(next.new_total).toBe(2.5);
       },
     );
 
@@ -116,8 +124,7 @@ function describeWalkLogContract(name, makeHarness, adapter) {
       const other = await store.recordOnce(walk('r1', 4, { userId: OTHER_USER }));
 
       expect(other).toEqual({
-        walk: { userId: OTHER_USER, requestId: 'r1', km: 4, walkedAt: WALKED_AT },
-        totalKm: 4,
+        new_total: 4,
       });
     });
 
@@ -136,7 +143,7 @@ function describeWalkLogContract(name, makeHarness, adapter) {
         const retry = await store.recordOnce(walk('r2', 2));
         expect(await inspect.walkCount(USER, 'r2')).toBe(1);
         expect(await inspect.totalKm(USER)).toBe(3.5);
-        expect(retry.totalKm).toBe(3.5);
+        expect(retry.new_total).toBe(3.5);
       },
     );
   });

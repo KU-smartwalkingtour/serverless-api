@@ -18,7 +18,11 @@ class InMemoryWalkLog {
 
   async getStats(userId) {
     const stats = this.totals.get(userId);
-    return { totalKm: stats?.totalKm ?? 0, updatedAt: stats?.updatedAt ?? null };
+    return {
+      user_id: userId,
+      total_walk_distance_km: stats?.totalKm ?? 0,
+      updated_at: stats?.updatedAt ?? null,
+    };
   }
 
   async recordOnce({ userId, requestId, km, walkedAt }) {
@@ -28,7 +32,7 @@ class InMemoryWalkLog {
       if (!sameContent(existing.walk, { km, walkedAt })) {
         throw new ConflictError(`walk ${requestId}: same request id with different content`);
       }
-      return structuredClone(existing);
+      return { new_total: existing.totalKm };
     }
 
     const totalKm = (this.totals.get(userId)?.totalKm ?? 0) + km;
@@ -36,7 +40,7 @@ class InMemoryWalkLog {
     // 재시도는 위에서 반환하므로 마지막으로 반영한 기록의 시각만 남는다.
     this.totals.set(userId, { totalKm, updatedAt: walkedAt });
     this.walks.set(key, result);
-    return structuredClone(result);
+    return { new_total: totalKm };
   }
 }
 

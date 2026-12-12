@@ -1,6 +1,6 @@
-/** PORT_CONTRACTS.md 1절 · #115. 홈 화면용 요약만 읽고 정렬과 제한은 유스케이스에 맡긴다. */
+/** PORT_CONTRACTS.md 1절 · #115. 코스 행을 그대로 읽고 정렬과 제한은 유스케이스에 맡긴다. */
 const { ScanCommand } = require('@aws-sdk/lib-dynamodb');
-const { isCourseRow, toSummary } = require('../../shared/courseSummary');
+const { isCourseRow, courseRow } = require('../../shared/courseRow');
 
 class DynamoCourseStore {
   constructor({ client, tableName }) {
@@ -21,8 +21,9 @@ class DynamoCourseStore {
         }),
       );
       for (const row of page.Items ?? []) {
-        if (isCourseRow(row) && (difficulty === undefined || row.course_difficulty === difficulty))
-          courses.push(toSummary(row));
+        if (isCourseRow(row) && (!difficulty || row.course_difficulty === difficulty)) {
+          courses.push(courseRow(row));
+        }
       }
       // 필터 결과가 빈 페이지여도 다음 키가 있으면 계속 읽는다.
       cursor = page.LastEvaluatedKey;

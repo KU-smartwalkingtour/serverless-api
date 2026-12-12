@@ -4,12 +4,9 @@
  * 포트:
  *   get(userId)                   → Profile | null
  *   create(profile)               → Profile   조건부·멱등. 이미 있으면 덮어쓰지 않고 저장된 프로필을 돌려준다
- *   update({ userId, changes })   → Profile   허용 필드(PROFILE_MUTABLE_FIELDS)만 바꾼다. 다른 필드가 있으면 ValidationError
- *   deactivate({ userId, at })    → Profile   isActive=false, deactivatedAt=at
- *
- * Profile은 Cognito 신원과 별개인 프로필이다(업무 이름: userId, email, nickname, language,
- * distanceUnit, isDarkModeEnabled, allowLocationStorage, isActive, createdAt).
- * Cognito 호출은 이 Store의 책임이 아니다.
+ *   update({ userId, changes }) → 설정 5개. 허용 필드 외 변경은 ValidationError
+ *   deactivate({ userId, at }) → 프로필과 is_active=false, deleted_at=at
+ * #115 조회는 공개 프로필 6개 필드만 반환한다.
  *
  * 하네스: makeHarness() → { store, cleanup? }
  */
@@ -23,13 +20,23 @@ const profile = (overrides = {}) => ({
   email: 'user-a@example.com',
   nickname: '걷는사람',
   language: 'ko',
-  distanceUnit: 'km',
-  isDarkModeEnabled: false,
-  allowLocationStorage: true,
+  distance_unit: 'km',
+  is_dark_mode_enabled: false,
+  allow_location_storage: true,
   isActive: true,
   createdAt: '2026-12-01T09:00:00.000Z',
   ...overrides,
 });
+
+const settings = (overrides = {}) => ({
+  nickname: '걷는사람',
+  language: 'ko',
+  distance_unit: 'km',
+  is_dark_mode_enabled: false,
+  allow_location_storage: true,
+  ...overrides,
+});
+const published = (overrides = {}) => ({ email: 'user-a@example.com', ...settings(overrides) });
 
 function describeUserProfileStoreContract(name, makeHarness) {
   describe(`UserProfileStore 계약: ${name}`, () => {
@@ -46,8 +53,42 @@ function describeUserProfileStoreContract(name, makeHarness) {
 
       const created = await store.create(profile());
 
-      expect(created).toMatchObject(profile());
+      expect(created).toStrictEqual(published());
       await expect(store.get('user-a')).resolves.toEqual(created);
+    });
+
+    test('조회는 저장 전용 필드를 빼고 기존 기본값을 적용한다', async () => {
+      const { store } = await setup();
+      const input = profile({
+        language: '',
+        distance_unit: null,
+        allow_location_storage: null,
+        is_dark_mode_enabled: null,
+        sort_key: 'USER_INFO_ITEM',
+      });
+      expect(await store.create(input)).toStrictEqual(published({ allow_location_storage: false }));
+    });
+
+    test('기존 설정 입력 이름도 받아 응답 이름으로 반환한다', async () => {
+      const { store } = await setup();
+      await store.create({
+        userId: 'user-a',
+        email: 'user-a@example.com',
+        nickname: '걷는사람',
+        language: 'ko',
+        distanceUnit: 'mi',
+        isDarkModeEnabled: true,
+        allowLocationStorage: true,
+      });
+      expect(await store.get('user-a')).toEqual(
+        published({ distance_unit: 'mi', is_dark_mode_enabled: true }),
+      );
+      expect(
+        await store.update({
+          userId: 'user-a',
+          changes: { distanceUnit: 'km', isDarkModeEnabled: false },
+        }),
+      ).toStrictEqual(settings());
     });
 
     test('조건부 멱등 생성: 같은 프로필을 다시 생성해도 오류 없이 같은 프로필을 돌려준다', async () => {
@@ -75,16 +116,16 @@ function describeUserProfileStoreContract(name, makeHarness) {
       const changes = {
         nickname: '새이름',
         language: 'en',
-        distanceUnit: 'mi',
-        isDarkModeEnabled: true,
-        allowLocationStorage: false,
+        distance_unit: 'mi',
+        is_dark_mode_enabled: true,
+        allow_location_storage: false,
       };
       expect(Object.keys(changes).sort()).toEqual([...PROFILE_MUTABLE_FIELDS].sort());
 
       const updated = await store.update({ userId: 'user-a', changes });
 
-      expect(updated).toEqual({ ...profile(), ...changes });
-      await expect(store.get('user-a')).resolves.toEqual(updated);
+      expect(updated).toStrictEqual(changes);
+      await expect(store.get('user-a')).resolves.toEqual(published(changes));
     });
 
     test('허용 필드만 변경: 일부 필드만 주면 그 필드만 바꾼다', async () => {
@@ -93,13 +134,15 @@ function describeUserProfileStoreContract(name, makeHarness) {
 
       const updated = await store.update({ userId: 'user-a', changes: { nickname: '새이름' } });
 
-      expect(updated).toEqual(profile({ nickname: '새이름' }));
+      expect(updated).toEqual(settings({ nickname: '새이름' }));
     });
 
     test.each([
       ['userId', 'user-b'],
       ['email', 'other@example.com'],
       ['isActive', false],
+      ['is_active', false],
+      ['deleted_at', '2026-12-01T09:00:00Z'],
       ['createdAt', '2020-01-01T00:00:00.000Z'],
       ['passwordHash', 'not-allowed'],
     ])(
@@ -112,7 +155,7 @@ function describeUserProfileStoreContract(name, makeHarness) {
           store.update({ userId: 'user-a', changes: { nickname: '새이름', [field]: value } }),
         ).rejects.toMatchObject({ name: 'ValidationError' });
 
-        await expect(store.get('user-a')).resolves.toEqual(profile());
+        await expect(store.get('user-a')).resolves.toEqual(published());
       },
     );
 
@@ -126,15 +169,15 @@ function describeUserProfileStoreContract(name, makeHarness) {
       await expect(store.get('nobody')).resolves.toBeNull();
     });
 
-    test('deactivate: isActive를 false로 바꾸고 비활성 시각을 남기며 다른 필드는 그대로 둔다', async () => {
+    test('deactivate: is_active를 false로 바꾸고 비활성 시각을 남기며 다른 필드는 그대로 둔다', async () => {
       const { store } = await setup();
       await store.create(profile());
       const at = '2026-12-05T00:00:00.000Z';
 
       const deactivated = await store.deactivate({ userId: 'user-a', at });
 
-      expect(deactivated).toEqual({ ...profile(), isActive: false, deactivatedAt: at });
-      await expect(store.get('user-a')).resolves.toEqual(deactivated);
+      expect(deactivated).toEqual({ ...published(), is_active: false, deleted_at: at });
+      await expect(store.get('user-a')).resolves.toStrictEqual(published());
     });
 
     test('deactivate: 없는 사용자는 NotFoundError로 거부한다', async () => {
