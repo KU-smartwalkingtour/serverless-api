@@ -328,15 +328,20 @@ describe('User 핸들러 공통', () => {
     expect(await invoke(user.handler, 'GET /user/unknown')).toMatchSnapshot();
   });
 
-  // GET /user/profile 401과 같은 응답을 User Lambda의 모든 Route가 돌려주는지 확인한다.
+  // GET /user/profile 401과 같은 응답을 /user 아래 모든 Route가 돌려주는지 확인한다.
   test('401 인증 정보 없음: User Lambda 13개 Route 모두 같은 응답', async () => {
     const { routes } = await loadSstConfig();
-    const userRoutes = routes.filter((r) => r.functionName === 'UserFunction');
+    const handlers = {
+      UserFunction: user.handler,
+      IdentityFunction: getProfileHandler,
+      UserActivityFunction: require('../../services/user-activity/handler').handler,
+    };
+    const userRoutes = routes.filter((r) => r.routeKey.includes(' /user/'));
     expect(userRoutes).toHaveLength(13);
 
-    const expected = await invoke(user.handler, 'GET /user/profile', { userId: null });
-    for (const { routeKey } of userRoutes) {
-      const res = await invoke(user.handler, routeKey, {
+    const expected = await invoke(getProfileHandler, 'GET /user/profile', { userId: null });
+    for (const { routeKey, functionName } of userRoutes) {
+      const res = await invoke(handlers[functionName], routeKey, {
         userId: null,
         pathParameters: routeKey.includes('{courseId}') ? { courseId: 'seoultrail_1' } : undefined,
         body: routeKey.startsWith('GET') || routeKey.startsWith('DELETE') ? undefined : {},

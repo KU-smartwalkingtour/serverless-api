@@ -17,6 +17,7 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
   const { code } = esbuild.transformSync(source, { loader: 'ts', format: 'cjs' });
 
   const functions = {};
+  const layers = {};
   const routes = [];
   const tables = {};
   const buckets = {};
@@ -69,6 +70,7 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
             routeKey,
             functionName: fnName,
             handler: typeof target === 'string' ? functions[fnName].handler : target.handler,
+            authorizer: options?.auth?.jwt?.authorizer,
             auth: Boolean(options && options.auth),
           });
         }
@@ -90,14 +92,38 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
       strings.reduce((acc, s, i) => acc + s + (i < values.length ? values[i] : ''), ''),
     $app: { stage },
     sst,
-    aws: { cloudwatch: { MetricAlarm: class {} } },
+    $util: {
+      asset: {
+        AssetArchive: class {
+          constructor(assets) {
+            this.assets = assets;
+          }
+        },
+        FileArchive: class {
+          constructor(path) {
+            this.path = path;
+          }
+        },
+      },
+    },
+    aws: {
+      lambda: {
+        LayerVersion: class {
+          constructor(name, args) {
+            this.arn = 'layer:' + name;
+            layers[name] = args;
+          }
+        },
+      },
+      cloudwatch: { MetricAlarm: class {} },
+    },
   };
   sandbox.exports = sandbox.module.exports;
   vm.runInNewContext(code, sandbox, { filename: CONFIG_PATH });
 
   const config = sandbox.module.exports.default;
   const outputs = await config.run();
-  return { config, functions, routes, tables, buckets, outputs };
+  return { config, layers, functions, routes, tables, buckets, outputs };
 }
 
 module.exports = { loadSstConfig };

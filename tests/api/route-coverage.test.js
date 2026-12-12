@@ -32,10 +32,23 @@ test('sst.config.ts에 Route가 30개 있다', () => {
 });
 
 test('Route 표가 바뀌지 않았다 (경로·대상 함수·인증 여부)', () => {
+  // #116에서 허용한 네 쌍만 #40의 표로 환산한다. 실제 대상과 JWT는 인프라 테스트에서도 검증한다.
+  const migrations = {
+    'GET /courses/home': ['CourseCatalogFunction', 'CoursesFunction'],
+    'GET /user/stats': ['UserActivityFunction', 'UserFunction'],
+    'GET /user/profile': ['IdentityFunction', 'UserFunction'],
+    'GET /weather': ['SafetyInfoFunction', 'WeatherFunction'],
+  };
+  const originalTarget = (routeKey, target) => {
+    const migration = migrations[routeKey];
+    if (!migration) return target;
+    expect(target).toBe(migration[0]);
+    return migration[1];
+  };
   expect(
     routes.map(({ routeKey, functionName, handler, auth }) => ({
       routeKey,
-      target: functionName || handler,
+      target: originalTarget(routeKey, functionName || handler),
       auth,
     })),
   ).toMatchSnapshot();
