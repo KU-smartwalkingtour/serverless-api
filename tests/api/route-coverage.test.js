@@ -10,19 +10,16 @@ const path = require('path');
 
 const { loadSstConfig } = require('../helpers/load-sst-config');
 
-const TESTS_DIR = path.resolve(__dirname, '..');
-
-const findSnapFiles = (dir) =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return findSnapFiles(full);
-    return entry.name.endsWith('.snap') ? [full] : [];
-  });
+const SNAP_DIR = path.join(__dirname, '__snapshots__');
 
 const snapshotNames = () =>
-  findSnapFiles(TESTS_DIR).flatMap((file) =>
-    [...fs.readFileSync(file, 'utf8').matchAll(/^exports\[`(.+) \d+`\] = /gm)].map((m) => m[1]),
-  );
+  fs
+    .readdirSync(SNAP_DIR)
+    .filter((name) => name.endsWith('.test.js.snap') && name !== 'route-coverage.test.js.snap')
+    .map((name) => path.join(SNAP_DIR, name))
+    .flatMap((file) =>
+      [...fs.readFileSync(file, 'utf8').matchAll(/^exports\[`(.+) \d+`\] = /gm)].map((m) => m[1]),
+    );
 
 let routes;
 

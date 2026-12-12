@@ -110,8 +110,7 @@ describe('GET /medical/search', () => {
     expect(await invoke(medical.handler, route, {})).toMatchSnapshot();
   });
 
-  // 현재 동작 기록: searchFacilities가 일반 Error를 던져 MEDICAL_API_ERROR가 아니라 500 UNEXPECTED_ERROR가 된다.
-  test('500 외부 API 실패', async () => {
+  test('503 외부 API 실패 및 대체 캐시 없음', async () => {
     axios.get.mockImplementation(fakeExternalApis({ medical: networkError() }));
     expect(await invoke(medical.handler, route, { query: { Q0: '서울특별시' } })).toMatchSnapshot();
   });

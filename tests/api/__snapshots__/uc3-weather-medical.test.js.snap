@@ -27,6 +27,7 @@ exports[`GET /medical/search 200 정상 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "medical=ok",
   },
   "statusCode": 200,
 }
@@ -40,6 +41,7 @@ exports[`GET /medical/search 200 정상: 검색 결과 없음 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "medical=ok",
   },
   "statusCode": 200,
 }
@@ -65,7 +67,7 @@ exports[`GET /medical/search 400 검색 조건 없음 1`] = `
 }
 `;
 
-exports[`GET /medical/search 500 외부 API 실패 1`] = `
+exports[`GET /medical/search 503 외부 API 실패 및 대체 캐시 없음 1`] = `
 {
   "body": {
     "error": {
@@ -79,8 +81,9 @@ exports[`GET /medical/search 500 외부 API 실패 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "medical=unavailable",
   },
-  "statusCode": 500,
+  "statusCode": 503,
 }
 `;
 
@@ -93,6 +96,10 @@ exports[`GET /weather 200 정상: 날씨와 대기질 1`] = `
       "pm10": 35.2,
       "pm25": 18.4,
     },
+    "sources": {
+      "airQuality": "ok",
+      "weather": "ok",
+    },
     "weather": {
       "humidity": "50",
       "precipitation": "강수없음",
@@ -107,6 +114,7 @@ exports[`GET /weather 200 정상: 날씨와 대기질 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "weather=ok, airQuality=ok",
   },
   "statusCode": 200,
 }
@@ -116,6 +124,10 @@ exports[`GET /weather 200 정상: 대기질만 실패하면 airQuality가 null 1
 {
   "body": {
     "airQuality": null,
+    "sources": {
+      "airQuality": "unavailable",
+      "weather": "ok",
+    },
     "weather": {
       "humidity": "50",
       "precipitation": "강수없음",
@@ -130,6 +142,7 @@ exports[`GET /weather 200 정상: 대기질만 실패하면 airQuality가 null 1
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "weather=ok, airQuality=unavailable",
   },
   "statusCode": 200,
 }
@@ -167,12 +180,16 @@ exports[`GET /weather/airquality 200 정상 1`] = `
     "pm25Value": 18.4,
     "so2Value": 0.0013,
     "source": "Open-Meteo (Units Converted)",
+    "sources": {
+      "airQuality": "ok",
+    },
   },
   "headers": {
     "Access-Control-Allow-Headers": "Content-Type,Authorization",
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "airQuality=ok",
   },
   "statusCode": 200,
 }
@@ -243,6 +260,7 @@ exports[`GET /weather/summary 200 정상 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Source-Status": "weather=ok",
   },
   "statusCode": 200,
 }

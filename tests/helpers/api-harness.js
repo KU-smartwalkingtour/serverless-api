@@ -126,8 +126,12 @@ const toSnapshot = (res) => ({
   body: isJson(res.headers) && typeof res.body === 'string' ? JSON.parse(res.body) : res.body,
 });
 
-const invoke = async (handler, routeKey, options) =>
-  toSnapshot(await handler(buildEvent(routeKey, options)));
+const invoke = async (handler, routeKey, options) => {
+  // Route별 스냅샷 이름과 실제 이벤트의 경로가 다르면 커버리지에 포함할 수 없다.
+  const namedRoute = expect.getState().currentTestName.match(/^[A-Z]+ \/\S+/);
+  if (namedRoute) expect(routeKey).toBe(namedRoute[0]);
+  return toSnapshot(await handler(buildEvent(routeKey, options)));
+};
 
 const awsError = (name, message = name) => Object.assign(new Error(message), { name });
 
