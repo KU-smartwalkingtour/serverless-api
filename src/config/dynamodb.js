@@ -11,12 +11,28 @@ const docClient = DynamoDBDocumentClient.from(client, {
   },
 });
 
-// DynamoDB Table Names
+function resolveTableName(envKey, localFallback) {
+  const tableName = process.env[envKey]?.trim();
+  if (tableName) return tableName;
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    throw new Error(`${envKey} environment variable must be configured`);
+  }
+  return localFallback;
+}
+
 const TABLES = {
-  USER: 'USER_TABLE',
-  AUTH_DATA: 'AUTH_DATA_TABLE',
-  COURSE_DATA: 'COURSE_DATA_TABLE',
-  USER_COURSE: 'USER_COURSE_TABLE',
+  get USER() {
+    return resolveTableName('USER_TABLE_NAME', 'local-USER_TABLE');
+  },
+  get AUTH_DATA() {
+    return resolveTableName('AUTH_DATA_TABLE_NAME', 'local-AUTH_DATA_TABLE');
+  },
+  get COURSE_DATA() {
+    return resolveTableName('COURSE_DATA_TABLE_NAME', 'local-COURSE_DATA_TABLE');
+  },
+  get USER_COURSE() {
+    return resolveTableName('USER_COURSE_TABLE_NAME', 'local-USER_COURSE_TABLE');
+  },
 };
 
 // GSI Names
@@ -25,7 +41,11 @@ const GSI = {
   RECENT_COURSE: 'usercourse_updated_at_index',
 };
 
-// For backward compatibility with courseService
-const TABLE_NAME = TABLES.COURSE_DATA;
-
-module.exports = { docClient, TABLE_NAME, TABLES, GSI };
+module.exports = {
+  docClient,
+  get TABLE_NAME() {
+    return TABLES.COURSE_DATA;
+  },
+  TABLES,
+  GSI,
+};

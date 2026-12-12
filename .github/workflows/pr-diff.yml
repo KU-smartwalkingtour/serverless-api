@@ -1,0 +1,132 @@
+name: PR SST Diff
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-diff:
+    name: pr-diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Install dependencies
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: yarn install --frozen-lockfile
+
+      - name: Configure AWS Credentials (OIDC Read-Only Diff Role)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DIFF_ROLE_ARN }}
+          aws-region: ap-northeast-2
+
+      - name: Run sst diff (dev) and generate redacted summary
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          # diff 단계에서는 실제 Secret 대신 더미 placeholder만 전달해 sst.config.ts 평가를 통과시킨다.
+          AWS_ACCOUNT_ID: '000000000000'
+          KMA_API_KEY: 'diff-placeholder'
+          AIRKOREA_API_KEY: 'diff-placeholder'
+          DURUNUBI_SERVICE_KEY: 'diff-placeholder'
+          SEOUL_TRAIL_API_KEY: 'diff-placeholder'
+          NMC_HOSPITAL_KEY: 'diff-placeholder'
+          NMC_HOSPITAL_ENDPOINT: 'https://apis.data.go.kr/B552657/HsptlAsembySearchService'
+        run: |
+          DIFF_FILE="$RUNNER_TEMP/sst-diff.txt"
+          SUMMARY_FILE="$RUNNER_TEMP/sst-diff-summary.md"
+          trap 'rm -f "$DIFF_FILE"' EXIT
+
+          set +e
+          npx sst diff --stage dev > "$DIFF_FILE" 2>&1
+          EXIT_CODE=$?
+          set -e
+
+          node .github/scripts/sst-diff-summary.js \
+            --input "$DIFF_FILE" \
+            --exit-code "$EXIT_CODE" \
+            --stage dev \
+            --sha "${{ github.event.pull_request.head.sha }}" \
+            --output "$SUMMARY_FILE"
+
+          rm -f "$DIFF_FILE"
+
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "::warning::sst diff가 종료 코드 ${EXIT_CODE}로 종료되었습니다(dev 미배포 또는 권한 확인 필요). 원문은 공개 저장소 보안상 생략됩니다."
+          fi
+
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare fork PR notice
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          SUMMARY_FILE="$RUNNER_TEMP/sst-diff-summary.md"
+          cat <<'EOF' > "$SUMMARY_FILE"
+          <!-- ku-swt-sst-diff-summary -->
+          ## SST Diff 요약 (`dev` 기준)
+
+          포크 PR은 OIDC 토큰이 발급되지 않으므로 `dev` 기준 `sst diff`를 생략합니다.
+          EOF
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create or update PR comment
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const summaryPath = `${process.env.RUNNER_TEMP}/sst-diff-summary.md`;
+            if (!fs.existsSync(summaryPath)) {
+              core.info('요약 파일이 생성되지 않아 댓글 단계를 건너뜁니다.');
+              return;
+            }
+            const body = fs.readFileSync(summaryPath, 'utf8');
+            const marker = '<!-- ku-swt-sst-diff-summary -->';
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
