@@ -28,8 +28,19 @@ describe('dev deployment workflow (#86)', () => {
       /id: deploy\b[\s\S]*npx sst deploy --stage dev[\s\S]*id: smoke\b[\s\S]*node tests\/smoke\/smoke\.js[\s\S]*if: always\(\)[\s\S]*GITHUB_STEP_SUMMARY/,
     );
     expect(deployJob).toContain('API_URL: ${{ steps.deploy.outputs.api_url }}');
-    expect(deployJob).toContain('SMOKE_TOKEN: ${{ secrets.SMOKE_TOKEN }}');
     expect(deployJob.match(/^ {10}set -o pipefail$/gm)).toHaveLength(2);
+  });
+
+  test('스모크 계정으로 로그인해 받은 토큰을 마스킹하고 dev에서만 쓰기 검사를 한다 (#99)', () => {
+    expect(deployJob).toContain('SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}');
+    expect(deployJob).toContain('SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}');
+    expect(deployJob).toContain('SMOKE_COURSE_ID: ${{ vars.SMOKE_COURSE_ID }}');
+    expect(deployJob).toContain('new URL("/auth/login", base)');
+    expect(deployJob).toMatch(/echo "::add-mask::\$SMOKE_TOKEN"\n {10}export SMOKE_TOKEN\n {10}node tests\/smoke\/smoke\.js/);
+    expect(deployJob).toContain('--write --stage dev --course-id "$SMOKE_COURSE_ID"');
+    // 토큰은 비밀값으로 저장하지 않고 매 배포마다 로그인해 받는다. 명령줄 인자로도 넘기지 않는다.
+    expect(deployJob).not.toContain('secrets.SMOKE_TOKEN');
+    expect(deployJob).not.toMatch(/smoke\.js[^\n]*\$SMOKE_TOKEN/);
   });
 
   test.each([
