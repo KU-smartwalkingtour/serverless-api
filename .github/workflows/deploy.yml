@@ -75,10 +75,34 @@ jobs:
         id: smoke
         env:
           API_URL: ${{ steps.deploy.outputs.api_url }}
-          SMOKE_TOKEN: ${{ secrets.SMOKE_TOKEN }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_COURSE_ID: ${{ vars.SMOKE_COURSE_ID }}
         run: |
           set -o pipefail
-          node tests/smoke/smoke.js "$API_URL" | tee "$RUNNER_TEMP/smoke-output.txt"
+          # 스모크 전용 계정으로 로그인해 액세스 토큰을 받는다(#99). 토큰은 마스킹하고 이 step 밖으로 내보내지 않는다.
+          SMOKE_TOKEN="$(node -e '
+            const [base, email, password] = process.argv.slice(1);
+            fetch(new URL("/auth/login", base), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ email, password }),
+            })
+              .then(async (res) => {
+                if (!res.ok) throw new Error(`smoke login failed: HTTP ${res.status}`);
+                const { accessToken } = await res.json();
+                if (!accessToken) throw new Error("smoke login response has no accessToken");
+                process.stdout.write(accessToken);
+              })
+              .catch((error) => {
+                console.error(error.message);
+                process.exit(1);
+              });
+          ' "$API_URL" "$SMOKE_EMAIL" "$SMOKE_PASSWORD")"
+          echo "::add-mask::$SMOKE_TOKEN"
+          export SMOKE_TOKEN
+          node tests/smoke/smoke.js "$API_URL" --write --stage dev --course-id "$SMOKE_COURSE_ID" \
+            | tee "$RUNNER_TEMP/smoke-output.txt"
 
       - name: Deployment summary
         if: always()
