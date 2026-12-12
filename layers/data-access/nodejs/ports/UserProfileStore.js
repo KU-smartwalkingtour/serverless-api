@@ -1,14 +1,18 @@
 /**
- * PORT_CONTRACTS.md 1절 · #115
- * Cognito 신원과 프로필을 분리하고 설정 변경은 허용 필드로 제한한다.
+ * PORT_CONTRACTS.md 1절 · #115 · #47
+ * Cognito 신원과 프로필을 분리하고 설정 변경은 허용 필드로 제한한다. Cognito 호출은 이 포트의 책임이 아니다.
  * @typedef {{nickname:string|null, language:string, distance_unit:string,
  * is_dark_mode_enabled:boolean, allow_location_storage:boolean}} Settings
  * @typedef {Settings & {email:string}} Profile
- * @typedef {{userId:string,email:string,is_active?:boolean,created_at?:string} & Partial<Settings>} ProfileInput
+ * @typedef {{id:string, email:string, nickname:string|null}} Account  AS-IS login 응답의 user
+ * @typedef {({userId:string}|{user_id:string, sort_key?:'USER_INFO_ITEM'}) & {email?:string,
+ * is_active?:boolean, created_at?:string, updated_at?:string, deleted_at?:string|null}
+ * & Partial<Settings>} ProfileInput  포트 입력 또는 AS-IS register가 저장하던 DB 행
  * @typedef {Object} UserProfileStore
  * @property {(userId:string) => Promise<Profile|null>} get
- * @property {(profile:ProfileInput) => Promise<Profile>} create
- * @property {(input:{userId:string, changes:Partial<Settings>}) => Promise<Settings>} update
+ * @property {(email:string) => Promise<Account|null>} findByEmail  기존 EmailIndex로 찾는다
+ * @property {(profile:ProfileInput) => Promise<Profile>} create  조건부·멱등. 있으면 덮어쓰지 않는다
+ * @property {(input:{userId:string, changes:Partial<Settings>, at?:string}) => Promise<Settings>} update
  * @property {(input:{userId:string, at:string}) => Promise<Profile & {is_active:false,deleted_at:string}>} deactivate
  */
 
@@ -24,5 +28,5 @@ const PROFILE_MUTABLE_FIELDS = Object.freeze([
   'allow_location_storage',
 ]);
 
-const METHODS = Object.freeze(['get', 'create', 'update', 'deactivate']);
+const METHODS = Object.freeze(['get', 'findByEmail', 'create', 'update', 'deactivate']);
 module.exports = { METHODS, PROFILE_MUTABLE_FIELDS };
