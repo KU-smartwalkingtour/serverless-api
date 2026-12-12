@@ -3,10 +3,12 @@
  *
  * 포트:
  *   findById(id)            → Course | null
- *   findByIds(ids)          → Course[]          (100개 초과는 나눠 읽고, 없는 ID는 생략)
+ *   findByIds(ids)          → Course[]          (중복 제거, 100개 초과는 나눠 읽고, 없는 ID는 생략)
  *   search({ difficulty? }) → Course[]   (모든 페이지를 읽음. 정렬·개수 제한은 유스케이스)
  *
  * #115 코스 목록과 동일한 저장 행을 반환하고 구조 전용 키만 제외한다.
+ * #44 course_id가 비어 있지 않은 문자열이 아닌 행(식별할 수 없는 행)은 세 조회 모두 반환하지 않는다.
+ * 미처리 키가 재시도 뒤에도 남으면 거부한다. 조회를 마친 뒤 없는 ID만 생략한다. 세 조회 모두 읽기 전용이다.
  *
  * 하네스: makeHarness({ rows, simulate }) → { store, inspect?, cleanup? }
  *   rows     COURSE_DATA 항목 모양(저장 속성 이름)의 배열. 하네스가 저장소에 미리 넣는다.
@@ -40,6 +42,8 @@ const courseRow = (n, overrides = {}) => ({
 const { courseItem } = require('../fixtures/courses');
 
 const manyRows = (count) => Array.from({ length: count }, (_, i) => courseRow(i + 1));
+
+const byId = (a, b) => a.course_id.localeCompare(b.course_id);
 
 const sortedIds = (courses) => courses.map((course) => course.course_id).sort();
 
@@ -78,6 +82,11 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         },
       );
 
+      test.each([undefined, null, '', 7])('식별할 수 없는 ID %j는 null을 반환한다', async (id) => {
+        const { store } = await setup({ rows: manyRows(3) });
+        await expect(store.findById(id)).resolves.toBeNull();
+      });
+
       test('없는 ID는 null을 반환한다', async () => {
         const { store } = await setup({ rows: manyRows(3) });
 
@@ -93,6 +102,32 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
 
         expect(sortedIds(courses)).toEqual(['course_001', 'course_003']);
         expect(courses).toEqual(expect.arrayContaining([courseRow(1), courseRow(3)]));
+      });
+
+      test('중복 ID는 한 번만 읽어 한 건만 반환한다', async () => {
+        const { store } = await setup({ rows: manyRows(3) });
+
+        const courses = await store.findByIds(['course_002', 'course_001', 'course_002']);
+
+        expect(sortedIds(courses)).toEqual(['course_001', 'course_002']);
+      });
+
+      test('중복을 포함한 250개 ID(고유 200개)도 누락·중복 없이 반환한다', async () => {
+        const rows = manyRows(200);
+        const ids = rows.map((row) => row.course_id);
+        const { store } = await setup({ rows });
+
+        const courses = await store.findByIds([...ids, ...ids.slice(0, 50)]);
+
+        expect(sortedIds(courses)).toEqual([...ids].sort());
+      });
+
+      test('식별할 수 없는 ID(빈 문자열, 문자열 아님)는 오류 없이 생략한다', async () => {
+        const { store } = await setup({ rows: manyRows(2) });
+
+        const courses = await store.findByIds(['course_001', '', null, undefined, 7]);
+
+        expect(courses).toEqual([courseRow(1)]);
       });
 
       test('빈 ID 목록은 빈 배열을 반환한다', async () => {
@@ -152,6 +187,49 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
           await expect(store.findByIds(rows.map((row) => row.course_id))).rejects.toThrow();
         },
       );
+
+      testForDynamo(adapter)(
+        `${DYNAMO_ONLY} 미처리 키 소진은 거부하지만 처리가 끝난 없는 ID는 생략으로 끝난다`,
+        async () => {
+          const rows = manyRows(3);
+          const ids = ['course_001', 'no_such_course', 'course_003'];
+          const exhausted = await setup({
+            rows,
+            simulate: { unprocessedKeys: { ids: ['no_such_course'], times: Infinity } },
+          });
+          await expect(exhausted.store.findByIds(ids)).rejects.toThrow();
+
+          const recovered = await setup({
+            rows,
+            simulate: { unprocessedKeys: { ids: ['no_such_course'], times: 1 } },
+          });
+          expect(sortedIds(await recovered.store.findByIds(ids))).toEqual([
+            'course_001',
+            'course_003',
+          ]);
+        },
+      );
+    });
+
+    describe('읽기 전용', () => {
+      test('세 조회의 결과를 고쳐도 저장된 코스는 바뀌지 않는다', async () => {
+        const { store } = await setup({ rows: [courseItem()] });
+        const id = courseItem().course_id;
+
+        const results = [
+          await store.findById(id),
+          ...(await store.findByIds([id])),
+          ...(await store.search({})),
+        ];
+        for (const course of results) {
+          course.course_name = '변경';
+          course.MedicalFacility.name = '변경';
+        }
+
+        expect(await store.findById(id)).toEqual(courseItem());
+        expect(await store.findByIds([id])).toEqual([courseItem()]);
+        expect(await store.search({})).toEqual([courseItem()]);
+      });
     });
 
     describe('search', () => {
@@ -192,6 +270,22 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         const row = { ...courseItem(), distance_to_closest_medical_facility_km: '1.2' };
         const { store } = await setup({ rows: [row] });
         expect(await store.search({})).toEqual([row]);
+      });
+
+      test('식별할 수 없는 행(course_id 누락·빈 문자열·문자열 아님)은 결과에 넣지 않는다', async () => {
+        const { store } = await setup({
+          rows: [
+            ...manyRows(2),
+            { course_name: 'course_id 없음' },
+            { course_id: '', course_name: '빈 ID' },
+            { course_id: 42, course_name: '숫자 ID' },
+          ],
+        });
+
+        const courses = await store.search({});
+        expect([...courses].sort(byId)).toEqual([courseRow(1), courseRow(2)]);
+        expect(await store.findById('')).toBeNull();
+        expect(await store.findById(42)).toBeNull();
       });
 
       test('코스가 아닌 항목(PK가 있는 사용자 기록 항목)은 결과에 넣지 않는다', async () => {

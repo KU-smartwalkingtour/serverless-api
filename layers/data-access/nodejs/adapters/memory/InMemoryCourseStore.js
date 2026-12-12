@@ -1,5 +1,5 @@
-/** PORT_CONTRACTS.md 1절 · #115. 응답을 편집해도 메모리에 저장한 원본이 바뀌지 않게 복사한다. */
-const { isCourseRow, courseRow } = require('../../shared/courseRow');
+/** PORT_CONTRACTS.md 1절 · #44 · #115. 응답을 편집해도 메모리에 저장한 원본이 바뀌지 않게 복사한다. */
+const { isCourseRow, courseRow, uniqueCourseIds } = require('../../shared/courseRow');
 const copyCourse = (row) => structuredClone(courseRow(row));
 
 class InMemoryCourseStore {
@@ -13,8 +13,9 @@ class InMemoryCourseStore {
     return row && isCourseRow(row) ? copyCourse(row) : null;
   }
 
+  /** 중복 ID는 한 번만, 요청 순서대로 반환한다. 없는 ID와 식별할 수 없는 ID는 생략한다. */
   async findByIds(ids) {
-    return ids
+    return uniqueCourseIds(ids)
       .map((id) => this.rows.get(id))
       .filter((row) => row && isCourseRow(row))
       .map(copyCourse);
