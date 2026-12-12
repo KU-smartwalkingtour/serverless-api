@@ -1,12 +1,8 @@
 const { mockClient } = require('aws-sdk-client-mock');
 const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
-const {
-  InMemorySafetyCache,
-} = require('../../../layers/data-access/nodejs/adapters/memory/InMemorySafetyCache');
-const {
-  DynamoSafetyCache,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoSafetyCache');
+const { InMemorySafetyCache } = require('data-access/adapters/memory/InMemorySafetyCache');
+const { DynamoSafetyCache } = require('data-access/adapters/dynamo/DynamoSafetyCache');
 
 const { describeSafetyCacheContract } = require('../../contracts/safetyCache.contract');
 const TABLE = 'ku-swt-test-SAFETY_CACHE';

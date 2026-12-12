@@ -7,9 +7,7 @@ const {
   OpenMeteoAdapter,
 } = require('../../../services/safety-info/adapters/open-meteo/OpenMeteoAdapter');
 const { NmcAdapter } = require('../../../services/safety-info/adapters/nmc/NmcAdapter');
-const {
-  InMemorySafetyCache,
-} = require('../../../layers/data-access/nodejs/adapters/memory/InMemorySafetyCache');
+const { InMemorySafetyCache } = require('data-access/adapters/memory/InMemorySafetyCache');
 const {
   FixedWeatherProvider,
   FixedAirQualityProvider,

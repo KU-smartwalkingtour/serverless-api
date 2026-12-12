@@ -2,9 +2,7 @@ const { assertImplements } = require('./ports');
 const { KmaAdapter } = require('./adapters/kma/KmaAdapter');
 const { OpenMeteoAdapter } = require('./adapters/open-meteo/OpenMeteoAdapter');
 const { NmcAdapter } = require('./adapters/nmc/NmcAdapter');
-const {
-  DynamoSafetyCache,
-} = require('../../layers/data-access/nodejs/adapters/dynamo/DynamoSafetyCache');
+const { DynamoSafetyCache } = require('data-access/adapters/dynamo/DynamoSafetyCache');
 const { withDeadline } = require('./resilience/withDeadline');
 const { withRetry } = require('./resilience/withRetry');
 const { CircuitBreaker, withCircuitBreaker } = require('./resilience/circuitBreaker');
@@ -68,7 +66,7 @@ const resetCircuitBreakers = () => Object.values(breakers).forEach((b) => b.rese
 /**
  * 어댑터를 래퍼로 감싸 Provider를 만든다.
  * @param {{ weather: object, airQuality: object, medical: object }} adapters
- * @param {{ cache?: import('../../layers/data-access/nodejs/ports/SafetyCache').SafetyCache|null, settings?: typeof SETTINGS,
+ * @param {{ cache?: import('data-access/ports/SafetyCache').SafetyCache|null, settings?: typeof SETTINGS,
  *           breakers?: Record<string, CircuitBreaker>, now?: () => number,
  *           sleep?: (ms: number) => Promise<void>, random?: () => number }} [options]
  */

@@ -8,24 +8,12 @@ const {
   ScanCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
-const {
-  DynamoCourseStore,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore');
-const {
-  DynamoSafetyCache,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoSafetyCache');
-const {
-  DynamoUserCourseStore,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoUserCourseStore');
-const {
-  DynamoUserProfileStore,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoUserProfileStore');
-const {
-  DynamoWalkLog,
-} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoWalkLog');
-const {
-  InMemoryCourseStore,
-} = require('../../../layers/data-access/nodejs/adapters/memory/InMemoryCourseStore');
+const { DynamoCourseStore } = require('data-access/adapters/dynamo/DynamoCourseStore');
+const { DynamoSafetyCache } = require('data-access/adapters/dynamo/DynamoSafetyCache');
+const { DynamoUserCourseStore } = require('data-access/adapters/dynamo/DynamoUserCourseStore');
+const { DynamoUserProfileStore } = require('data-access/adapters/dynamo/DynamoUserProfileStore');
+const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
+const { InMemoryCourseStore } = require('data-access/adapters/memory/InMemoryCourseStore');
 const { getAllCourses } = require('../../../src/services/courseService');
 const { getStats, getProfile } = require('../../../src/services/userService');
 const { courseList } = require('../../fixtures/api');
