@@ -4,12 +4,14 @@
     "dev": {
       "AuthFunction": "published",
       "CoursesFunction": "published",
-      "UserFunction": "published"
+      "UserFunction": "published",
+      "UserActivityFunction": "published"
     },
     "production": {
       "AuthFunction": "published",
       "CoursesFunction": "published",
-      "UserFunction": "published"
+      "UserFunction": "published",
+      "UserActivityFunction": "published"
     }
   }
 }

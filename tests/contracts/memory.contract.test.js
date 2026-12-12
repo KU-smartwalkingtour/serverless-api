@@ -44,3 +44,34 @@ describeWalkLogContract(
 describeUserProfileStoreContract('InMemoryUserProfileStore', () => ({
   store: new InMemoryUserProfileStore(),
 }));
+
+// #49 추가 포트. 위치와 걷기 누적값은 DynamoDB처럼 한 활동 행(activities)을 함께 쓴다.
+const { describeUserActivityPortsContract } = require('./userActivityPorts.contract');
+const { InMemoryUserLocationStore } = require('data-access/adapters/memory/InMemoryUserLocationStore');
+const { InMemoryAuthTokenStore } = require('data-access/adapters/memory/InMemoryAuthTokenStore');
+const {
+  InMemoryPasswordCredentialStore,
+} = require('data-access/adapters/memory/InMemoryPasswordCredentialStore');
+
+describeUserActivityPortsContract('메모리 구현', () => {
+  const activities = new Map();
+  const authTokenStore = new InMemoryAuthTokenStore();
+  const passwordCredentialStore = new InMemoryPasswordCredentialStore();
+  return {
+    walkLog: new InMemoryWalkLog({ activities }),
+    userLocationStore: new InMemoryUserLocationStore({ activities }),
+    authTokenStore,
+    passwordCredentialStore,
+    seed: {
+      activity: (row) => activities.set(row.user_id, structuredClone(row)),
+      token: (row) => authTokenStore.tokens.push(structuredClone(row)),
+      password: (row) =>
+        passwordCredentialStore.rows.set(row.user_id, { passwordHash: row.password_hash }),
+    },
+    inspect: {
+      activity: (userId) => activities.get(userId),
+      tokens: (userId) =>
+        authTokenStore.tokensOf(userId).sort((a, b) => a.sort_key.localeCompare(b.sort_key)),
+    },
+  };
+});

@@ -8,7 +8,14 @@
  * 생성·삭제 여부는 미리 읽지 않고 조건부 쓰기의 결과로만 판단한다. 동시 요청에서도 한 요청만 created/removed다.
  * 목록은 GSI 최종 일관성을 따른다. 방금 쓴 기록은 인덱스 반영 뒤에 순서에 나타난다.
  */
-const { DeleteCommand, PutCommand, QueryCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
+const {
+  DeleteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} = require('@aws-sdk/lib-dynamodb');
+const { StoreError } = require('../../shared/errors');
 const {
   SAVED,
   RECENT,
@@ -23,6 +30,9 @@ const INDEX = Object.freeze({
   saved: { name: 'usercourse_saved_at_index', prefix: SAVED, attr: 'saved_at' },
   recent: { name: 'usercourse_updated_at_index', prefix: RECENT, attr: 'updated_at' },
 });
+
+/** 조건 실패 뒤 단건 조회 사이에 행이 지워지는 경합을 몇 번까지 다시 시도할지. */
+const RECORD_RECENT_ATTEMPTS = 3;
 
 const isConditionFailed = (err) => err?.name === 'ConditionalCheckFailedException';
 
@@ -62,33 +72,50 @@ class DynamoUserCourseStore {
   }
 
   /**
-   * 한 번의 조건부 Update로 생성과 갱신을 처리한다.
-   * - 행이 없으면 viewed_at, updated_at을 모두 viewedAt으로 만든다.
+   * 한 번의 조건부 Update로 생성과 갱신을 처리하고, 기록된 행의 시각을 함께 돌려준다(#49).
+   * - 행이 없으면 viewed_at, updated_at을 모두 viewedAt으로 만든다. created:true
    * - 행이 있으면 viewed_at은 유지하고, viewedAt이 기존 updated_at보다 늦을 때만 updated_at을 바꾼다.
+   *   ALL_OLD 응답의 이전 행으로 결과 시각을 정한다. created:false
    * - 같거나 이른 시각은 조건 실패로 아무것도 바꾸지 않는다(순서 역전 방지).
+   *   이때는 강한 일관성 단건 조회로 저장된 시각을 읽어 돌려준다.
+   *   그 사이 행이 지워졌으면 같은 조건부 Update를 다시 시도한다.
    */
   async recordRecent({ userId, courseId, viewedAt }) {
     requireId('userId', userId);
     requireId('courseId', courseId);
     viewedAt = requireTimestamp('viewedAt', viewedAt);
-    try {
-      const { Attributes } = await this.client.send(
-        new UpdateCommand({
-          TableName: this.tableName,
-          Key: { user_id: userId, sort_key: RECENT + courseId },
-          UpdateExpression:
-            'SET course_id = :cid, viewed_at = if_not_exists(viewed_at, :at), updated_at = :at',
-          ConditionExpression:
-            'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
-          ExpressionAttributeValues: { ':cid': courseId, ':at': viewedAt },
-          ReturnValues: 'ALL_OLD',
-        }),
+    const Key = { user_id: userId, sort_key: RECENT + courseId };
+    for (let attempt = 0; attempt < RECORD_RECENT_ATTEMPTS; attempt += 1) {
+      try {
+        const { Attributes: old } = await this.client.send(
+          new UpdateCommand({
+            TableName: this.tableName,
+            Key,
+            UpdateExpression:
+              'SET course_id = :cid, viewed_at = if_not_exists(viewed_at, :at), updated_at = :at',
+            ConditionExpression:
+              'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
+            ExpressionAttributeValues: { ':cid': courseId, ':at': viewedAt },
+            ReturnValues: 'ALL_OLD',
+          }),
+        );
+        if (!old) return { created: true, viewed_at: viewedAt, updated_at: viewedAt };
+        return { created: false, viewed_at: old.viewed_at ?? viewedAt, updated_at: viewedAt };
+      } catch (err) {
+        if (!isConditionFailed(err)) throw err;
+      }
+      const { Item } = await this.client.send(
+        new GetCommand({ TableName: this.tableName, Key, ConsistentRead: true }),
       );
-      return { created: !Attributes };
-    } catch (err) {
-      if (isConditionFailed(err)) return { created: false };
-      throw err;
+      if (Item) {
+        return {
+          created: false,
+          viewed_at: Item.viewed_at ?? Item.updated_at,
+          updated_at: Item.updated_at,
+        };
+      }
     }
+    throw new StoreError(`recent ${userId}/${courseId}: 기록 결과를 확정하지 못했다`);
   }
 
   async removeRecent({ userId, courseId }) {

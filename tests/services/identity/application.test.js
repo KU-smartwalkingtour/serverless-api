@@ -1,0 +1,348 @@
+/**
+ * #49 · QR1.3. identity 유스케이스를 메모리 어댑터로 검사한다(AWS 없음).
+ * 가입, 로그인, 토큰 갱신·로그아웃, 비밀번호 재설정, 설정 변경, 비밀번호 변경, 탈퇴.
+ */
+const bcrypt = require('bcryptjs');
+const {
+  InMemoryUserProfileStore,
+} = require('data-access/adapters/memory/InMemoryUserProfileStore');
+const { InMemoryAuthTokenStore } = require('data-access/adapters/memory/InMemoryAuthTokenStore');
+const {
+  InMemoryPasswordCredentialStore,
+} = require('data-access/adapters/memory/InMemoryPasswordCredentialStore');
+const { assertImplements } = require('data-access/ports');
+const {
+  InMemoryIdentityProvider,
+} = require('../../../services/identity/adapters/memory/InMemoryIdentityProvider');
+const {
+  CognitoIdentityProvider,
+  REASON_BY_EXCEPTION,
+} = require('../../../services/identity/adapters/cognito/CognitoIdentityProvider');
+const {
+  METHODS: IDENTITY_PROVIDER_METHODS,
+  REASONS,
+  IdentityProviderError,
+} = require('../../../services/identity/ports/IdentityProvider');
+const { makeRegister } = require('../../../services/identity/application/register');
+const {
+  makeLogin,
+  makeRefreshToken,
+  makeLogout,
+} = require('../../../services/identity/application/session');
+const {
+  makeSendPasswordReset,
+  makeConfirmPasswordReset,
+} = require('../../../services/identity/application/passwordReset');
+const { makeUpdateSettings } = require('../../../services/identity/application/updateSettings');
+const { makeChangePassword } = require('../../../services/identity/application/changePassword');
+const { makeWithdraw } = require('../../../services/identity/application/withdraw');
+const { makeGetProfile } = require('../../../services/identity/application/getProfile');
+const { toServerError } = require('../../../services/identity/application/identityErrors');
+const { ERROR_CODES } = require('../../../src/utils/error');
+
+const NOW = '2026-12-01T03:00:00.000Z';
+const now = () => NOW;
+const EMAIL = 'walker@example.com';
+const PASSWORD = 'password-1234';
+
+const setup = () => ({
+  identityProvider: new InMemoryIdentityProvider(),
+  userProfileStore: new InMemoryUserProfileStore(),
+});
+
+const registered = async () => {
+  const deps = setup();
+  const result = await makeRegister({ ...deps, now })({
+    email: EMAIL,
+    password: PASSWORD,
+    nickname: '산책러',
+  });
+  return { ...deps, userId: result.user.id };
+};
+
+test('두 IdentityProvider 구현은 포트 메서드를 모두 제공한다', () => {
+  for (const impl of [new InMemoryIdentityProvider(), new CognitoIdentityProvider({})]) {
+    const missing = IDENTITY_PROVIDER_METHODS.filter((m) => typeof impl[m] !== 'function');
+    expect(missing).toEqual([]);
+  }
+  // Cognito 예외 이름은 모두 포트의 사유로 바뀐다.
+  expect(Object.values(REASON_BY_EXCEPTION).sort()).toEqual(Object.values(REASONS).sort());
+});
+
+describe('가입', () => {
+  test('공급자 가입·확인 뒤 기본 설정의 프로필을 만들고 기존 응답을 준다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registered();
+    expect(userId).toBe(`sub-${EMAIL}`);
+    expect(identityProvider.users.get(EMAIL).confirmed).toBe(true);
+    await expect(userProfileStore.get(userId)).resolves.toEqual({
+      email: EMAIL,
+      nickname: '산책러',
+      language: 'ko',
+      distance_unit: 'km',
+      is_dark_mode_enabled: false,
+      allow_location_storage: false,
+    });
+  });
+
+  test('자동 확인이 실패해도 가입은 계속한다(기존 동작)', async () => {
+    const deps = setup();
+    deps.identityProvider.failNext('confirmSignUp', new Error('관리자 확인 실패'));
+    await expect(
+      makeRegister({ ...deps, now })({ email: EMAIL, password: PASSWORD }),
+    ).resolves.toMatchObject({ message: '회원가입이 완료되었습니다.', userConfirmed: true });
+    await expect(deps.userProfileStore.get(`sub-${EMAIL}`)).resolves.toMatchObject({
+      nickname: null,
+    });
+  });
+
+  test('이미 가입한 이메일은 409이고 기존 프로필 설정을 덮어쓰지 않는다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registered();
+    await userProfileStore.update({ userId, changes: { language: 'en' }, at: NOW });
+    await expect(
+      makeRegister({ identityProvider, userProfileStore, now })({
+        email: EMAIL,
+        password: PASSWORD,
+      }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.EMAIL_ALREADY_EXISTS, statusCode: 409 });
+    await expect(userProfileStore.get(userId)).resolves.toMatchObject({ language: 'en' });
+  });
+
+  test('입력 검증 실패는 공급자를 부르지 않는다', async () => {
+    const deps = setup();
+    deps.identityProvider.signUp = jest.fn();
+    await expect(
+      makeRegister({ ...deps, now })({ email: 'not-an-email', password: 'short' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED, statusCode: 400 });
+    expect(deps.identityProvider.signUp).not.toHaveBeenCalled();
+  });
+});
+
+describe('로그인과 토큰', () => {
+  test('로그인은 토큰과 프로필 계정을 돌려주고, 프로필이 없으면 이메일만 준다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registered();
+    const login = makeLogin({ identityProvider, userProfileStore });
+    await expect(login({ email: EMAIL, password: PASSWORD })).resolves.toEqual({
+      accessToken: `access-${userId}`,
+      refreshToken: `refresh-${userId}`,
+      idToken: `id-${userId}`,
+      expiresIn: 3600,
+      user: { id: userId, email: EMAIL, nickname: '산책러' },
+    });
+    const bare = makeLogin({ identityProvider, userProfileStore: new InMemoryUserProfileStore() });
+    await expect(bare({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
+      user: { email: EMAIL },
+    });
+  });
+
+  test('잘못된 비밀번호는 401과 기존 안내 문구', async () => {
+    const { identityProvider, userProfileStore } = await registered();
+    await expect(
+      makeLogin({ identityProvider, userProfileStore })({ email: EMAIL, password: 'wrong' }),
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_CREDENTIALS,
+      statusCode: 401,
+      details: { message: '아이디 또는 비밀번호가 잘못되었습니다.' },
+    });
+  });
+
+  test('토큰 갱신은 새 갱신 토큰이 없으면 응답에서 뺀다', async () => {
+    const { identityProvider, userId } = await registered();
+    const result = await makeRefreshToken({ identityProvider })({
+      refreshToken: `refresh-${userId}`,
+    });
+    expect(result).toEqual({
+      accessToken: `access-${userId}`,
+      idToken: `id-${userId}`,
+      expiresIn: 3600,
+      refreshToken: undefined,
+    });
+    expect(JSON.parse(JSON.stringify(result))).not.toHaveProperty('refreshToken');
+  });
+
+  test('로그아웃은 공급자 실패도 로그아웃으로 본다', async () => {
+    const { identityProvider } = await registered();
+    const logout = makeLogout({ identityProvider });
+    await expect(logout('token-1')).resolves.toEqual({
+      message: '로그아웃이 성공적으로 완료되었습니다.',
+    });
+    expect(identityProvider.signedOut).toEqual(['token-1']);
+    identityProvider.failNext('signOut', new Error('expired'));
+    await expect(logout('token-2')).resolves.toEqual({ message: '로그아웃 되었습니다.' });
+  });
+
+  test('비밀번호 재설정: 코드 전송 뒤 같은 코드로만 바꾼다', async () => {
+    const { identityProvider } = await registered();
+    await expect(makeSendPasswordReset({ identityProvider })({ email: EMAIL })).resolves.toEqual({
+      message: '해당 이메일로 비밀번호 재설정 코드가 전송되었습니다.',
+    });
+    const confirm = makeConfirmPasswordReset({ identityProvider });
+    await expect(
+      confirm({ email: EMAIL, code: '000000', newPassword: 'new-password-1' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INVALID_VERIFICATION_CODE, statusCode: 400 });
+    await expect(
+      confirm({ email: EMAIL, code: '123456', newPassword: 'new-password-1' }),
+    ).resolves.toEqual({ message: '비밀번호가 성공적으로 재설정되었습니다.' });
+    await expect(
+      makeSendPasswordReset({ identityProvider })({ email: 'nobody@example.com' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.USER_NOT_FOUND, statusCode: 404 });
+  });
+
+  test.each([
+    [
+      REASONS.CODE_EXPIRED,
+      ERROR_CODES.INVALID_VERIFICATION_CODE,
+      400,
+      { message: '인증 코드가 만료되었습니다.' },
+    ],
+    [REASONS.RATE_LIMITED, ERROR_CODES.RATE_LIMIT_EXCEEDED, 429, {}],
+    [REASONS.INVALID_PARAMETER, ERROR_CODES.VALIDATION_FAILED, 400, { message: 'raw' }],
+    [
+      REASONS.USER_NOT_CONFIRMED,
+      ERROR_CODES.UNAUTHORIZED,
+      401,
+      { message: '이메일 인증이 완료되지 않았습니다.' },
+    ],
+  ])('공급자 오류 %s는 기존 응답 %s(%i)로 바꾼다', (reason, code, statusCode, details) => {
+    expect(toServerError(new IdentityProviderError(reason, 'raw'))).toMatchObject({
+      code,
+      statusCode,
+      details,
+    });
+  });
+
+  test('공급자 밖의 오류는 500 UNEXPECTED_ERROR와 originalError로 바꾼다', () => {
+    expect(toServerError(new Error('저장 실패'))).toMatchObject({
+      code: ERROR_CODES.UNEXPECTED_ERROR,
+      statusCode: 500,
+      details: { originalError: '저장 실패' },
+    });
+  });
+});
+
+describe('프로필 설정', () => {
+  test('허용된 필드만 바꾸고 나머지 요청 필드는 무시한다', async () => {
+    const { userProfileStore, userId } = await registered();
+    const update = makeUpdateSettings({ userProfileStore, now });
+    await expect(
+      update(userId, {
+        language: 'en',
+        is_dark_mode_enabled: true,
+        email: 'x@y.z',
+        is_active: false,
+      }),
+    ).resolves.toEqual({
+      nickname: '산책러',
+      language: 'en',
+      distance_unit: 'km',
+      is_dark_mode_enabled: true,
+      allow_location_storage: false,
+    });
+    await expect(userProfileStore.get(userId)).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  test('바꿀 필드가 없으면 400 NO_FIELDS_TO_UPDATE', async () => {
+    const { userProfileStore, userId } = await registered();
+    await expect(
+      makeUpdateSettings({ userProfileStore, now })(userId, { email: 'x@y.z' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NO_FIELDS_TO_UPDATE, statusCode: 400 });
+  });
+
+  test('없는 사용자는 행을 새로 만들지 않고 실패한다', async () => {
+    const userProfileStore = new InMemoryUserProfileStore();
+    await expect(
+      makeUpdateSettings({ userProfileStore, now })('ghost', { language: 'en' }),
+    ).rejects.toMatchObject({ name: 'NotFoundError' });
+    await expect(userProfileStore.get('ghost')).resolves.toBeNull();
+  });
+});
+
+describe('비밀번호 변경(기존 AUTH_DATA 행)', () => {
+  const store = () =>
+    new InMemoryPasswordCredentialStore({ hashes: { u: bcrypt.hashSync('current-1', 4) } });
+
+  test('현재 비밀번호가 맞으면 새 해시로 바꾼다', async () => {
+    const passwordCredentialStore = store();
+    const change = makeChangePassword({ passwordCredentialStore, now, saltRounds: 4 });
+    await expect(
+      change('u', { currentPassword: 'current-1', newPassword: 'next-2' }),
+    ).resolves.toEqual({ message: '비밀번호가 성공적으로 변경되었습니다.' });
+    expect(bcrypt.compareSync('next-2', await passwordCredentialStore.getHash('u'))).toBe(true);
+  });
+
+  test.each([
+    ['필드 누락', 'u', { currentPassword: 'current-1' }, ERROR_CODES.VALIDATION_FAILED, 400],
+    [
+      '행 없음',
+      'ghost',
+      { currentPassword: 'a', newPassword: 'b' },
+      ERROR_CODES.USER_NOT_FOUND,
+      404,
+    ],
+    [
+      '현재 비밀번호 불일치',
+      'u',
+      { currentPassword: 'wrong', newPassword: 'b' },
+      ERROR_CODES.INVALID_CREDENTIALS,
+      401,
+    ],
+  ])('%s: %s → %s', async (_case, userId, body, code, statusCode) => {
+    const passwordCredentialStore = store();
+    const before = await passwordCredentialStore.getHash('u');
+    await expect(
+      makeChangePassword({ passwordCredentialStore, now, saltRounds: 4 })(userId, body),
+    ).rejects.toMatchObject({ code, statusCode });
+    expect(await passwordCredentialStore.getHash('u')).toBe(before);
+  });
+});
+
+describe('탈퇴', () => {
+  test('프로필을 비활성화한 뒤 그 사용자의 미폐기 토큰만 같은 시각으로 폐기한다', async () => {
+    const { userProfileStore, userId } = await registered();
+    const authTokenStore = new InMemoryAuthTokenStore({
+      tokens: [
+        { user_id: userId, sort_key: 'TOKEN#a' },
+        { user_id: userId, sort_key: 'TOKEN#b', revoked_at: '2026-11-01T00:00:00.000Z' },
+        { user_id: 'other', sort_key: 'TOKEN#c' },
+      ],
+    });
+    await expect(makeWithdraw({ userProfileStore, authTokenStore, now })(userId)).resolves.toEqual({
+      message: '회원탈퇴 처리가 완료되었습니다.',
+    });
+    expect(userProfileStore.profiles.get(userId)).toMatchObject({
+      is_active: false,
+      deleted_at: NOW,
+    });
+    expect(authTokenStore.tokensOf(userId)).toEqual([
+      { user_id: userId, sort_key: 'TOKEN#a', revoked_at: NOW },
+      { user_id: userId, sort_key: 'TOKEN#b', revoked_at: '2026-11-01T00:00:00.000Z' },
+    ]);
+    expect(authTokenStore.tokensOf('other')).toEqual([{ user_id: 'other', sort_key: 'TOKEN#c' }]);
+  });
+
+  test('프로필이 없으면 토큰을 폐기하지 않는다(기존 순서)', async () => {
+    const authTokenStore = new InMemoryAuthTokenStore({
+      tokens: [{ user_id: 'ghost', sort_key: 'TOKEN#a' }],
+    });
+    await expect(
+      makeWithdraw({ userProfileStore: new InMemoryUserProfileStore(), authTokenStore, now })(
+        'ghost',
+      ),
+    ).rejects.toMatchObject({ name: 'NotFoundError' });
+    expect(authTokenStore.tokensOf('ghost')).toEqual([{ user_id: 'ghost', sort_key: 'TOKEN#a' }]);
+  });
+});
+
+test('프로필 조회는 프로필과 관심·최근 개수를 합친다', async () => {
+  const { userProfileStore, userId } = await registered();
+  const userCourseStore = {
+    getCounts: async () => ({ saved_courses_count: 3, recent_courses_count: 1 }),
+  };
+  assertImplements('UserCourseStore', userCourseStore, ['getCounts']);
+  await expect(
+    makeGetProfile({ userProfileStore, userCourseStore })(userId),
+  ).resolves.toMatchObject({
+    email: EMAIL,
+    saved_courses_count: 3,
+    recent_courses_count: 1,
+  });
+});

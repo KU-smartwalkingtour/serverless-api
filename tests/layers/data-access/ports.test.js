@@ -8,6 +8,9 @@ test.each([
   'WalkLog',
   'UserProfileStore',
   'SafetyCache',
+  'UserLocationStore',
+  'AuthTokenStore',
+  'PasswordCredentialStore',
 ])('%s 메모리 구현은 모든 메서드를 제공한다', (name) => {
   const className = 'InMemory' + name;
   const Store = require('data-access/adapters/memory/' + className)[className];
@@ -21,4 +24,22 @@ test('부분 구현은 명시한 계약만 검사하고 포트 밖의 메서드�
   expect(assertImplements('CourseStore', reader, ['search'])).toBe(reader);
   expect(() => assertImplements('CourseStore', reader)).toThrow('findById');
   expect(() => assertImplements('CourseStore', reader, ['write'])).toThrow('write');
+});
+
+test.each([
+  ['UserCourseStore', 'DynamoUserCourseStore'],
+  ['UserProfileStore', 'DynamoUserProfileStore'],
+  ['UserLocationStore', 'DynamoUserLocationStore'],
+  ['AuthTokenStore', 'DynamoAuthTokenStore'],
+  ['PasswordCredentialStore', 'DynamoPasswordCredentialStore'],
+])('#49 %s DynamoDB 구현은 모든 메서드를 제공한다', (name, className) => {
+  const Store = require('data-access/adapters/dynamo/' + className)[className];
+  const store = new Store({ client: {}, tableName: 't' });
+  expect(assertImplements(name, store)).toBe(store);
+});
+
+test('#49 DynamoWalkLog는 record·getStats를 제공한다(recordOnce는 #57)', () => {
+  const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
+  const store = new DynamoWalkLog({ client: {}, tableName: 't' });
+  expect(assertImplements('WalkLog', store, ['record', 'getStats'])).toBe(store);
 });

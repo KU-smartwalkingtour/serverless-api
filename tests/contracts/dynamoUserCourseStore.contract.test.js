@@ -7,6 +7,7 @@ const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const {
   DynamoDBDocumentClient,
   DeleteCommand,
+  GetCommand,
   PutCommand,
   QueryCommand,
   UpdateCommand,
@@ -92,6 +93,42 @@ describe('DynamoUserCourseStore 저장 형식과 조건식', () => {
       'attribute_exists(sort_key)',
     ]);
     expect(inputs(QueryCommand)).toEqual([]);
+    expect(inputs(GetCommand)).toEqual([]);
+  });
+
+  test('recordRecent 결과 시각은 ALL_OLD 응답으로 정하고, 조건 실패일 때만 강한 일관성 단건 조회로 복원한다 (#49)', async () => {
+    const { store } = harness;
+    await store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(1) });
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(5) }),
+    ).resolves.toEqual({ created: false, viewed_at: at(1), updated_at: at(5) });
+    expect(inputs(GetCommand)).toEqual([]);
+
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(3) }),
+    ).resolves.toEqual({ created: false, viewed_at: at(1), updated_at: at(5) });
+    expect(inputs(GetCommand)).toEqual([
+      { TableName: TABLE, Key: { user_id: 'u', sort_key: 'RECENT#c1' }, ConsistentRead: true },
+    ]);
+    // 목록 인덱스로 추측하지 않는다.
+    expect(inputs(QueryCommand)).toEqual([]);
+  });
+
+  test('recordRecent 조건 실패 뒤 행이 지워졌으면 다시 기록하고, 계속 확정하지 못하면 오류다 (#49)', async () => {
+    const { store, table } = harness;
+    const conditionFailed = Object.assign(new Error('The conditional request failed'), {
+      name: 'ConditionalCheckFailedException',
+    });
+    table.mock.on(UpdateCommand).rejectsOnce(conditionFailed).resolves({});
+    table.mock.on(GetCommand).resolves({});
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c9', viewedAt: at(2) }),
+    ).resolves.toEqual({ created: true, viewed_at: at(2), updated_at: at(2) });
+
+    table.mock.on(UpdateCommand).rejects(conditionFailed);
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c9', viewedAt: at(2) }),
+    ).rejects.toMatchObject({ name: 'StoreError' });
   });
 
   test('목록은 GSI를 최신순으로 읽고 다른 종류의 행은 거른다', async () => {
