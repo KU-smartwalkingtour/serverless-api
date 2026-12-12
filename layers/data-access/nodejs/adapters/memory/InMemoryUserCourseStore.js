@@ -1,3 +1,4 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 /**
  * UserCourseStore의 가장 단순한 메모리 구현.
  * 목록 커서는 "마지막으로 돌려준 위치"를 base64url로 감싼 불투명 문자열이다.
@@ -48,11 +49,16 @@ class InMemoryUserCourseStore {
     }
   }
 
+  async getCounts({ userId }) {
+    const count = (rows) => [...rows.values()].filter((row) => row.userId === userId).length;
+    return { saved_courses_count: count(this.saved), recent_courses_count: count(this.recent) };
+  }
+
   async listSaved({ userId, limit, cursor }) {
     const rows = [...this.saved.values()]
       .filter((row) => row.userId === userId)
       .sort(newestFirst('savedAt'))
-      .map(({ courseId, savedAt }) => ({ courseId, savedAt }));
+      .map(({ courseId, savedAt }) => ({ course_id: courseId, saved_at: savedAt }));
     return page(rows, { limit, cursor });
   }
 
@@ -60,7 +66,11 @@ class InMemoryUserCourseStore {
     const rows = [...this.recent.values()]
       .filter((row) => row.userId === userId)
       .sort(newestFirst('updatedAt'))
-      .map(({ courseId, viewedAt, updatedAt }) => ({ courseId, viewedAt, updatedAt }));
+      .map(({ courseId, viewedAt, updatedAt }) => ({
+        course_id: courseId,
+        viewed_at: viewedAt,
+        updated_at: updatedAt,
+      }));
     return page(rows, { limit, cursor });
   }
 }

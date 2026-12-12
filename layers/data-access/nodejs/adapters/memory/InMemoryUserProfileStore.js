@@ -1,9 +1,11 @@
+/** PORT_CONTRACTS.md 1절 · #115 */
 /**
  * UserProfileStore의 가장 단순한 메모리 구현.
  * 돌려주는 객체는 복사본이라 호출자가 고쳐도 저장된 프로필은 바뀌지 않는다.
  */
-const { NotFoundError, ValidationError } = require('../support/errors');
-const { PROFILE_MUTABLE_FIELDS } = require('../support/ports');
+const { NotFoundError, ValidationError } = require('../../shared/errors');
+const { PROFILE_MUTABLE_FIELDS } = require('../../ports/UserProfileStore');
+const { profileOf, settingsOf } = require('../../shared/profile');
 
 class InMemoryUserProfileStore {
   constructor() {
@@ -12,7 +14,7 @@ class InMemoryUserProfileStore {
 
   async get(userId) {
     const stored = this.profiles.get(userId);
-    return stored ? structuredClone(stored) : null;
+    return stored ? profileOf(stored) : null;
   }
 
   async create(profile) {
@@ -33,8 +35,9 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
-    this.profiles.set(userId, { ...stored, ...structuredClone(changes) });
-    return this.get(userId);
+    const updated = { ...stored, ...structuredClone(changes) };
+    this.profiles.set(userId, updated);
+    return settingsOf(updated);
   }
 
   async deactivate({ userId, at }) {
@@ -42,8 +45,9 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
-    this.profiles.set(userId, { ...stored, isActive: false, deactivatedAt: at });
-    return this.get(userId);
+    const state = { is_active: false, deleted_at: at };
+    this.profiles.set(userId, { ...stored, ...state });
+    return { ...profileOf(stored), ...state };
   }
 }
 

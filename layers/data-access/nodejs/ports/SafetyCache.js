@@ -7,8 +7,7 @@
  * | get(key, { allowStale: true }) | { value, expiresAt, stale } 또는 null | 만료됐어도 보존 기간(expiresAt + 1일) 안이면 stale: true로 준다. 보존 기간이 지나면 null (#64, D16) |
  * | put({ key, value, expiresAt }) | void | expiresAt(UTC ISO 8601 문자열)을 검증해 저장. 실제 삭제 시각(TTL 속성)은 expiresAt + 1일로 어댑터가 정한다 |
  *
- * 설계상 이 포트와 DynamoSafetyCache는 data-access Layer에 둔다(P1). Layer(#43)가 생기기 전까지
- * safety-info 함수 번들에 두고, #43에서 옮긴다.
+ * #115에서 data-access Layer로 이동했다.
  *
  * @typedef {Object} SafetyCacheEntry
  * @property {any} value
@@ -20,15 +19,10 @@
  * @property {(entry: { key: string, value: any, expiresAt: string }) => Promise<void>} put
  */
 
+const { ValidationError } = require('../shared/errors');
+
 /** 만료 뒤에도 stale로 쓸 수 있게 남겨 두는 기간. 이 기간이 지나면 DynamoDB TTL이 지운다(P4 2.1). */
 const STALE_RETENTION_MS = 24 * 60 * 60 * 1000;
-
-class ValidationError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'ValidationError';
-  }
-}
 
 const ISO_8601_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
@@ -66,4 +60,12 @@ const readEntry = (item, nowMs, { allowStale = false } = {}) => {
   return { value: item.value, expiresAt: new Date(item.expiresAtMs).toISOString(), stale };
 };
 
-module.exports = { ValidationError, parseExpiresAt, assertKey, readEntry, STALE_RETENTION_MS };
+const METHODS = Object.freeze(['get', 'put']);
+module.exports = {
+  METHODS,
+  ValidationError,
+  parseExpiresAt,
+  assertKey,
+  readEntry,
+  STALE_RETENTION_MS,
+};

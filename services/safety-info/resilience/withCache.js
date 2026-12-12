@@ -20,7 +20,7 @@ const isCacheable = (value) =>
  *
  * @param {keyof import('../ports').PORTS} portName
  * @param {object} inner
- * @param {{ provider: string, cache: import('../ports/SafetyCache').SafetyCache,
+ * @param {{ provider: string, cache: import('../../../layers/data-access/nodejs/ports/SafetyCache').SafetyCache,
  *           keyOf: (arg: any, nowMs: number) => string|null,
  *           staleKeyOf?: (arg: any) => string|null, ttlMs: number,
  *           now?: () => number }} options staleKeyOf가 없으면 keyOf의 키를 stale 키로도 쓴다

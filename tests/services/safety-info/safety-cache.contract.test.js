@@ -3,10 +3,10 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const {
   InMemorySafetyCache,
-} = require('../../../services/safety-info/adapters/memory/InMemorySafetyCache');
+} = require('../../../layers/data-access/nodejs/adapters/memory/InMemorySafetyCache');
 const {
   DynamoSafetyCache,
-} = require('../../../services/safety-info/adapters/dynamo/DynamoSafetyCache');
+} = require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoSafetyCache');
 
 const { describeSafetyCacheContract } = require('../../contracts/safetyCache.contract');
 const TABLE = 'ku-swt-test-SAFETY_CACHE';

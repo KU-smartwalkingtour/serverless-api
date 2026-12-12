@@ -39,26 +39,4 @@ const useHarness = (makeHarness) => {
   };
 };
 
-/**
- * 도메인 객체가 저장 속성 이름을 드러내지 않는지 확인할 때 쓴다.
- * 모든 키(중첩 포함)가 camelCase인지, PK·SK 같은 키 이름이 없는지 본다.
- * @returns {string[]} 규칙을 어긴 키 경로 목록
- */
-const STORAGE_KEY_NAMES = new Set(['PK', 'SK', 'pk', 'sk', 'ttl']);
-const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
-
-const findStorageStyleKeys = (value, path = '') => {
-  if (Array.isArray(value)) {
-    return value.flatMap((item, index) => findStorageStyleKeys(item, `${path}[${index}]`));
-  }
-  if (value === null || typeof value !== 'object') {
-    return [];
-  }
-  return Object.entries(value).flatMap(([key, child]) => {
-    const childPath = path ? `${path}.${key}` : key;
-    const own = !CAMEL_CASE.test(key) || STORAGE_KEY_NAMES.has(key) ? [childPath] : [];
-    return [...own, ...findStorageStyleKeys(child, childPath)];
-  });
-};
-
-module.exports = { DYNAMO_ONLY, testForDynamo, useHarness, findStorageStyleKeys };
+module.exports = { DYNAMO_ONLY, testForDynamo, useHarness };

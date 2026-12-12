@@ -4,10 +4,9 @@
  * 포트:
  *   findById(id)            → Course | null
  *   findByIds(ids)          → Course[]          (100개 초과는 나눠 읽고, 없는 ID는 생략)
- *   search({ difficulty? }) → CourseSummary[]   (모든 페이지를 읽음. 정렬·개수 제한은 유스케이스)
+ *   search({ difficulty? }) → Course[]   (모든 페이지를 읽음. 정렬·개수 제한은 유스케이스)
  *
- * Course·CourseSummary는 업무 이름(id, name, difficulty, lengthKm, start 등)만 쓴다.
- * course_id, course_length, PK/SK 같은 저장 속성은 밖으로 내보내지 않는다.
+ * #115 코스 목록과 동일한 저장 행을 반환하고 구조 전용 키만 제외한다.
  *
  * 하네스: makeHarness({ rows, simulate }) → { store, inspect?, cleanup? }
  *   rows     COURSE_DATA 항목 모양(저장 속성 이름)의 배열. 하네스가 저장소에 미리 넣는다.
@@ -20,7 +19,7 @@
  */
 const {
   DYNAMO_ONLY,
-  findStorageStyleKeys,
+
   testForDynamo,
   useHarness,
 } = require('./support/contract');
@@ -38,73 +37,46 @@ const courseRow = (n, overrides = {}) => ({
   ...overrides,
 });
 
-const rowWithMedicalFacility = () =>
-  courseRow(1, {
-    course_id: 'seoultrail_1',
-    course_name: '수락·불암산코스',
-    course_length: 18.6,
-    course_difficulty: '상',
-    start_lat: 37.6872,
-    start_lon: 127.0464,
-    MedicalFacility: {
-      name: '테스트병원',
-      address: '서울특별시 노원구 테스트로 1',
-      tel_main: '02-000-0000',
-      emergency_room_open: '1',
-      tel_emergency: '02-000-0001',
-      time_mon_start: '0900',
-      time_mon_end: '1800',
-    },
-    closest_medical_facility_hpid: 'TEST0001',
-    distance_to_closest_medical_facility_km: 1.2,
-  });
+const { courseItem } = require('../fixtures/courses');
 
 const manyRows = (count) => Array.from({ length: count }, (_, i) => courseRow(i + 1));
 
-const sortedIds = (courses) => courses.map((course) => course.id).sort();
+const sortedIds = (courses) => courses.map((course) => course.course_id).sort();
 
 function describeCourseStoreContract(name, makeHarness, adapter) {
   describe(`CourseStore 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
     describe('findById', () => {
-      test('DB 속성을 도메인 객체로 변환: 있는 ID는 업무 이름(id, name, difficulty, lengthKm, start)의 Course로 반환한다', async () => {
-        const { store } = await setup({ rows: [rowWithMedicalFacility()] });
+      test('목록과 같은 코스 행을 의료시설 원본까지 그대로 반환한다', async () => {
+        const { store } = await setup({ rows: [courseItem()] });
+        expect(await store.findById(courseItem().course_id)).toEqual(courseItem());
+      });
 
-        const course = await store.findById('seoultrail_1');
-
-        expect(course).toMatchObject({
-          id: 'seoultrail_1',
-          name: '수락·불암산코스',
-          difficulty: '상',
-          lengthKm: 18.6,
-          start: { lat: 37.6872, lon: 127.0464 },
+      test('세 조회 모두 PK가 있는 행은 제외하고 SK와 sort_key를 노출하지 않는다', async () => {
+        const row = courseItem();
+        const { store } = await setup({
+          rows: [
+            { ...row, SK: 'key', sort_key: 'key' },
+            { course_id: 'other', PK: 'user' },
+          ],
         });
+        expect(await store.findById('other')).toBeNull();
+        expect(await store.findById(row.course_id)).toEqual(row);
+        expect(await store.findByIds([row.course_id, 'other'])).toEqual([row]);
+        expect(await store.search()).toEqual([row]);
       });
 
-      test('DB 속성을 도메인 객체로 변환: 저장 속성 이름(course_id, course_length, PK, SK 등)을 중첩 객체까지 노출하지 않는다', async () => {
-        const { store } = await setup({ rows: [rowWithMedicalFacility()] });
-
-        const course = await store.findById('seoultrail_1');
-
-        expect(findStorageStyleKeys(course)).toEqual([]);
-      });
-
-      test('DB 속성을 도메인 객체로 변환: 숫자 문자열로 저장된 거리도 km 숫자로 바꾼다', async () => {
-        const { store } = await setup({ rows: [courseRow(7, { course_length: '12.5' })] });
-
-        const course = await store.findById('course_007');
-
-        expect(course.lengthKm).toBe(12.5);
-      });
-
-      test('DB 속성을 도메인 객체로 변환: 읽을 때 검사해 거리가 숫자가 아닌 항목은 DataIntegrityError로 거부한다', async () => {
-        const { store } = await setup({ rows: [courseRow(8, { course_length: '모름' })] });
-
-        await expect(store.findById('course_008')).rejects.toMatchObject({
-          name: 'DataIntegrityError',
-        });
-      });
+      test.each(['12.5', '모름', null])(
+        '세 조회 모두 course_length=%j와 누락된 선택 속성을 그대로 유지한다',
+        async (course_length) => {
+          const row = { course_id: 'one', course_length };
+          const { store } = await setup({ rows: [row] });
+          expect(await store.findById('one')).toEqual(row);
+          expect(await store.findByIds(['one'])).toEqual([row]);
+          expect(await store.search()).toEqual([row]);
+        },
+      );
 
       test('없는 ID는 null을 반환한다', async () => {
         const { store } = await setup({ rows: manyRows(3) });
@@ -120,7 +92,7 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         const courses = await store.findByIds(['course_001', 'no_such_course', 'course_003']);
 
         expect(sortedIds(courses)).toEqual(['course_001', 'course_003']);
-        expect(courses.every((course) => findStorageStyleKeys(course).length === 0)).toBe(true);
+        expect(courses).toEqual(expect.arrayContaining([courseRow(1), courseRow(3)]));
       });
 
       test('빈 ID 목록은 빈 배열을 반환한다', async () => {
@@ -187,9 +159,9 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         const rows = manyRows(250);
         const { store } = await setup({ rows });
 
-        const summaries = await store.search({});
+        const courses = await store.search({});
 
-        expect(sortedIds(summaries)).toEqual(rows.map((row) => row.course_id).sort());
+        expect(sortedIds(courses)).toEqual(rows.map((row) => row.course_id).sort());
       });
 
       testForDynamo(adapter)(
@@ -198,9 +170,9 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
           const rows = manyRows(30);
           const { store, inspect } = await setup({ rows, simulate: { pageSize: 7 } });
 
-          const summaries = await store.search({});
+          const courses = await store.search({});
 
-          expect(sortedIds(summaries)).toEqual(rows.map((row) => row.course_id).sort());
+          expect(sortedIds(courses)).toEqual(rows.map((row) => row.course_id).sort());
           expect(inspect.pagesRead()).toBeGreaterThan(1);
         },
       );
@@ -209,26 +181,17 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         const rows = manyRows(9);
         const { store } = await setup({ rows });
 
-        const summaries = await store.search({ difficulty: '중' });
+        const courses = await store.search({ difficulty: '중' });
 
         const expected = rows.filter((row) => row.course_difficulty === '중');
-        expect(sortedIds(summaries)).toEqual(expected.map((row) => row.course_id).sort());
-        expect(summaries.every((summary) => summary.difficulty === '중')).toBe(true);
+        expect(sortedIds(courses)).toEqual(expected.map((row) => row.course_id).sort());
+        expect(courses.every((course) => course.course_difficulty === '중')).toBe(true);
       });
 
-      test('DB 속성을 도메인 객체로 변환: CourseSummary는 업무 이름만 쓰고 요약에 필요한 속성만 담는다(의료시설 원본 제외)', async () => {
-        const { store } = await setup({ rows: [rowWithMedicalFacility()] });
-
-        const [summary] = await store.search({});
-
-        expect(summary).toMatchObject({
-          id: 'seoultrail_1',
-          difficulty: '상',
-          lengthKm: 18.6,
-          start: { lat: 37.6872, lon: 127.0464 },
-        });
-        expect(findStorageStyleKeys(summary)).toEqual([]);
-        expect(summary).not.toHaveProperty('medicalFacility');
+      test('검색 결과는 의료시설과 그 밖의 저장 속성을 유지한다', async () => {
+        const row = { ...courseItem(), distance_to_closest_medical_facility_km: '1.2' };
+        const { store } = await setup({ rows: [row] });
+        expect(await store.search({})).toEqual([row]);
       });
 
       test('코스가 아닌 항목(PK가 있는 사용자 기록 항목)은 결과에 넣지 않는다', async () => {
@@ -240,9 +203,9 @@ function describeCourseStoreContract(name, makeHarness, adapter) {
         };
         const { store } = await setup({ rows: [...manyRows(2), userRecord] });
 
-        const summaries = await store.search({});
+        const courses = await store.search({});
 
-        expect(sortedIds(summaries)).toEqual(['course_001', 'course_002']);
+        expect(sortedIds(courses)).toEqual(['course_001', 'course_002']);
       });
     });
   });
