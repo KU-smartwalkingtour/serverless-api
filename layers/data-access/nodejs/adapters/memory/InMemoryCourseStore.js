@@ -6,28 +6,9 @@
  * 그래야 "DB 속성을 도메인 객체로 변환·검사" 계약을 메모리 구현도 같은 방식으로 지킨다.
  * 런타임 CourseStore는 읽기 전용이므로 데이터는 생성자로만 넣는다.
  */
-const { DataIntegrityError } = require('../../shared/errors');
+const { isCourseRow, toOptionalNumber, toSummary } = require('../../shared/courseSummary');
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'hol'];
-
-const isCourseRow = (row) => typeof row.course_id === 'string' && row.PK === undefined;
-
-const toNumber = (value, field, courseId) => {
-  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (typeof number !== 'number' || !Number.isFinite(number)) {
-    throw new DataIntegrityError(`course ${courseId}: ${field} is not a number`);
-  }
-  return number;
-};
-
-const toOptionalNumber = (value, field, courseId) =>
-  value === undefined || value === null ? null : toNumber(value, field, courseId);
-
-const toStart = (row) => {
-  const lat = toOptionalNumber(row.start_lat, 'start_lat', row.course_id);
-  const lon = toOptionalNumber(row.start_lon, 'start_lon', row.course_id);
-  return lat === null || lon === null ? null : { lat, lon };
-};
 
 const toEmergencyRoomOpen = (code) => {
   if (code === '1') return true;
@@ -58,22 +39,6 @@ const toMedicalFacility = (row) => {
       'distance_to_closest_medical_facility_km',
       row.course_id,
     ),
-  };
-};
-
-const toSummary = (row) => {
-  if (typeof row.course_difficulty !== 'string') {
-    throw new DataIntegrityError(`course ${row.course_id}: course_difficulty is missing`);
-  }
-  return {
-    id: row.course_id,
-    name: row.course_name ?? null,
-    provider: row.provider ?? null,
-    difficulty: row.course_difficulty,
-    lengthKm: toNumber(row.course_length, 'course_length', row.course_id),
-    durationMin: toOptionalNumber(row.course_duration, 'course_duration', row.course_id),
-    start: toStart(row),
-    thumbnailUrl: row.thumbnail_url ?? null,
   };
 };
 
