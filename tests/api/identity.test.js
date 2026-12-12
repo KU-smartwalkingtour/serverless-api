@@ -7,6 +7,7 @@
  * 401을 돌려준다. 여기서 기록하는 401은 authorizer 정보 없이 Lambda가 호출됐을 때의 Lambda 응답이다.
  */
 const { USER_ID, awsError, invoke, useFixedClock } = require('../helpers/api-harness');
+const { handler: getProfileHandler } = require('../../services/identity/handler');
 
 const { mockClient } = require('aws-sdk-client-mock');
 const {
@@ -235,16 +236,16 @@ describe('GET /user/profile', () => {
         ExpressionAttributeValues: { ':sk': 'RECENT#' },
       })
       .resolves({ Count: 5 });
-    expect(await invoke(user.handler, route)).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
   });
 
   test('404 사용자 없음', async () => {
     ddbMock.on(GetCommand, userKey('USER_INFO_ITEM')).resolves({});
-    expect(await invoke(user.handler, route)).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
   });
 
   test('401 인증 정보 없음', async () => {
-    expect(await invoke(user.handler, route, { userId: null })).toMatchSnapshot();
+    expect(await invoke(getProfileHandler, route, { userId: null })).toMatchSnapshot();
   });
 });
 

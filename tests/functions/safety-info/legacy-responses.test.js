@@ -15,6 +15,7 @@
 jest.mock('axios');
 const axios = require('axios');
 
+const { handler: integratedHandler } = require('../../../services/safety-info/handler');
 const { handler: weatherHandler } = require('../../../src/functions/weather');
 const { handler: medicalHandler } = require('../../../src/functions/medical');
 const { resetCircuitBreakers } = require('../../../services/safety-info/providers');
@@ -86,7 +87,7 @@ beforeEach(() => {
 describe('GET /weather (통합)', () => {
   test('날씨·대기질 모두 성공', async () => {
     routeAxios({ ...kmaOk, [f.OPEN_METEO_URL]: f.openMeteoOk });
-    expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
+    expect(await invoke(integratedHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
   test('날씨 실패(resultCode 03), 대기질 성공 → 200, weather null, unavailable', async () => {
@@ -95,18 +96,18 @@ describe('GET /weather (통합)', () => {
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
       [f.OPEN_METEO_URL]: f.openMeteoOk,
     });
-    expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
+    expect(await invoke(integratedHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
   test('날씨 성공, 대기질 hourly 없음 → airQuality null, unavailable', async () => {
     routeAxios({ ...kmaOk, [f.OPEN_METEO_URL]: f.openMeteoNoHourly });
-    expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
+    expect(await invoke(integratedHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
   test('대기질 등급별 메시지 (등급 4)', async () => {
     const hourly = { ...f.openMeteoOk.hourly, european_aqi: [4] };
     routeAxios({ ...kmaOk, [f.OPEN_METEO_URL]: { hourly } });
-    const { body } = await invoke(weatherHandler, 'GET /weather', Q);
+    const { body } = await invoke(integratedHandler, 'GET /weather', Q);
     expect(body.airQuality).toMatchSnapshot();
   });
 
@@ -115,11 +116,11 @@ describe('GET /weather (통합)', () => {
       [f.KMA_GRID_URL]: networkError(),
       [f.OPEN_METEO_URL]: httpError(503, { reason: 'busy' }),
     });
-    expect(await invoke(weatherHandler, 'GET /weather', Q)).toMatchSnapshot();
+    expect(await invoke(integratedHandler, 'GET /weather', Q)).toMatchSnapshot();
   });
 
   test('lat 누락 → 400', async () => {
-    expect(await invoke(weatherHandler, 'GET /weather', { lon: '127.077' })).toMatchSnapshot();
+    expect(await invoke(integratedHandler, 'GET /weather', { lon: '127.077' })).toMatchSnapshot();
   });
 });
 

@@ -4,6 +4,7 @@
  * describe 이름은 sst.config.ts의 routeKey와 같아야 한다(route-coverage.test.js가 확인).
  */
 const { invoke, useFixedClock } = require('../helpers/api-harness');
+const { handler: getIntegratedWeatherHandler } = require('../../services/safety-info/handler');
 
 const { mockClient } = require('aws-sdk-client-mock');
 const { DynamoDBDocumentClient } = require('@aws-sdk/lib-dynamodb');
@@ -38,16 +39,18 @@ describe('GET /weather', () => {
   const route = 'GET /weather';
 
   test('200 정상: 날씨와 대기질', async () => {
-    expect(await invoke(weather.handler, route, { query: HERE })).toMatchSnapshot();
+    expect(await invoke(getIntegratedWeatherHandler, route, { query: HERE })).toMatchSnapshot();
   });
 
   test('200 정상: 대기질만 실패하면 airQuality가 null', async () => {
     axios.get.mockImplementation(fakeExternalApis({ airQuality: networkError() }));
-    expect(await invoke(weather.handler, route, { query: HERE })).toMatchSnapshot();
+    expect(await invoke(getIntegratedWeatherHandler, route, { query: HERE })).toMatchSnapshot();
   });
 
   test('400 필수 쿼리(lat) 누락', async () => {
-    expect(await invoke(weather.handler, route, { query: { lon: HERE.lon } })).toMatchSnapshot();
+    expect(
+      await invoke(getIntegratedWeatherHandler, route, { query: { lon: HERE.lon } }),
+    ).toMatchSnapshot();
   });
 });
 

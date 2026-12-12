@@ -42,14 +42,17 @@ test.each([
   expect(offenders).toEqual([]);
 });
 
-test('application/은 구체 어댑터를 import하지 않는다', () => {
-  const offenders = filesIn(path.join(ROOT, 'application')).flatMap((file) =>
-    imports(file)
-      .filter((m) => m.includes('/adapters/'))
-      .map((m) => `${path.relative(ROOT, file)} → ${m}`),
-  );
-  expect(offenders).toEqual([]);
-});
+test.each(['domain', 'application', ...services])(
+  '%s/는 구체 어댑터를 import하지 않는다',
+  (layer) => {
+    const offenders = filesIn(path.join(ROOT, layer)).flatMap((file) =>
+      imports(file)
+        .filter((m) => m.includes('/adapters/'))
+        .map((m) => `${path.relative(ROOT, file)} → ${m}`),
+    );
+    expect(offenders).toEqual([]);
+  },
+);
 
 test('axios는 adapters/ 안에서만 쓴다', () => {
   const users = filesIn(ROOT)
