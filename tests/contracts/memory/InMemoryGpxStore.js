@@ -39,6 +39,14 @@ const parseGpx = (courseId, content) => {
   if (coordinates.length === 0) {
     throw new DataIntegrityError(`gpx ${courseId}: no track points`);
   }
+  if (
+    coordinates.some(
+      ({ lat, lon }) =>
+        !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180,
+    )
+  ) {
+    throw new DataIntegrityError(`gpx ${courseId}: invalid coordinates`);
+  }
   return coordinates;
 };
 

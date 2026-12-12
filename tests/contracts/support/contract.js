@@ -4,20 +4,15 @@
  * 구현마다 하네스(harness)를 만들어 주는 함수를 받는다. 하네스는 { store, inspect?, simulate?, cleanup? }
  * 모양이며, 테스트마다 새로 만든다. 저장소 상태가 테스트 사이에 새지 않게 하기 위해서다.
  *
- * "DynamoDB 구현에서만 의미 있는 검사"는 능력(capability) 이름으로 표시한다.
- * describe*Contract(name, makeHarness, { supports: ['paging', ...] })처럼 구현이 지원한다고 밝힌
- * 능력의 검사만 실행하고, 나머지는 it.skip으로 건너뛴다. 건너뛴 검사도 jest 결과에 "skipped"로
- * 남으므로 어떤 검사가 아직 확인되지 않았는지 숨겨지지 않는다.
  */
-
 const DYNAMO_ONLY = '[DynamoDB 전용]';
 
-/**
- * 능력이 있으면 test, 없으면 test.skip을 돌려준다.
- * @param {string[]} supports 구현이 지원하는 능력 이름
- * @param {string} capability 이 검사에 필요한 능력 이름
- */
-const testIfSupports = (supports, capability) => (supports.includes(capability) ? test : test.skip);
+// 구현 종류 누락이나 오타로 필수 검사가 조용히 생략되는 것을 막는다.
+const testForDynamo = (adapter) => {
+  if (adapter === 'memory') return test.skip;
+  if (adapter === 'dynamo') return test;
+  throw new Error("계약 검사에 'memory' 또는 'dynamo'를 지정하세요.");
+};
 
 /**
  * 테스트마다 하네스를 만들고, 끝나면 cleanup을 부른다.
@@ -66,4 +61,4 @@ const findStorageStyleKeys = (value, path = '') => {
   });
 };
 
-module.exports = { DYNAMO_ONLY, testIfSupports, useHarness, findStorageStyleKeys };
+module.exports = { DYNAMO_ONLY, testForDynamo, useHarness, findStorageStyleKeys };

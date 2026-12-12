@@ -15,10 +15,11 @@
  * 능력(DynamoDB 구현에서만 의미 있는 검사):
  *   'ttlAttribute'  inspect.ttlEpochSeconds(key): 저장된 TTL 속성 값
  */
-const { DYNAMO_ONLY, testIfSupports, useHarness } = require('./support/contract');
+const { DYNAMO_ONLY, testForDynamo, useHarness } = require('./support/contract');
 
 const T0 = Date.parse('2026-12-01T09:00:00.000Z');
 const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 const iso = (ms) => new Date(ms).toISOString();
 
 const fakeClock = (start) => {
@@ -31,7 +32,7 @@ const fakeClock = (start) => {
   };
 };
 
-function describeSafetyCacheContract(name, makeHarness, { supports = [] } = {}) {
+function describeSafetyCacheContract(name, makeHarness, adapter) {
   describe(`SafetyCache 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
@@ -40,6 +41,13 @@ function describeSafetyCacheContract(name, makeHarness, { supports = [] } = {}) 
       const { store } = await setup({ now: clock.now });
 
       await expect(store.get('weather:37.5:127.0')).resolves.toBeNull();
+    });
+
+    test('배열 응답은 순서와 모양을 유지한다', async () => {
+      const { store } = await setup({ now: fakeClock(T0).now });
+      const value = [{ time: '2100', temperature: '0' }, { time: '2200' }];
+      await store.put({ key: 'weather:a', value, expiresAt: iso(T0 + MINUTE) });
+      await expect(store.get('weather:a')).resolves.toEqual(value);
     });
 
     test('만료 전에는 저장한 값을 그대로 돌려준다', async () => {
@@ -101,6 +109,7 @@ function describeSafetyCacheContract(name, makeHarness, { supports = [] } = {}) 
       ['빈 문자열', ''],
       ['숫자(epoch)', T0 + MINUTE],
       ['null', null],
+      ['UTC가 아닌 ISO', '2026-12-01T18:00:00+09:00'],
     ])(
       '만료 시각을 검증: %s는 ValidationError로 거부하고 저장하지 않는다',
       async (_label, expiresAt) => {
@@ -114,20 +123,65 @@ function describeSafetyCacheContract(name, makeHarness, { supports = [] } = {}) 
       },
     );
 
-    testIfSupports(supports, 'ttlAttribute')(
-      `${DYNAMO_ONLY} TTL 속성은 어댑터 내부에서 epoch 초(정수)로 바꿔 저장한다`,
-      async () => {
+    test('빈 키는 ValidationError', async () => {
+      const { store } = await setup({ now: fakeClock(T0).now });
+      await expect(store.get('')).rejects.toMatchObject({ name: 'ValidationError' });
+    });
+
+    describe('allowStale (#64, D16)', () => {
+      test('만료 전에는 { value, expiresAt, stale: false }', async () => {
+        const clock = fakeClock(T0);
+        const { store } = await setup({ now: clock.now });
+        const expiresAt = iso(T0 + 10 * MINUTE);
+        await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+        clock.set(T0 + 9 * MINUTE);
+        await expect(store.get('weather:a', { allowStale: true })).resolves.toEqual({
+          value: { v: 1 },
+          expiresAt,
+          stale: false,
+        });
+      });
+
+      test.each([0, DAY - 1000])('만료 후 %i ms에는 stale: true로 준다', async (delta) => {
+        const clock = fakeClock(T0);
+        const { store } = await setup({ now: clock.now });
+        const expiresAt = iso(T0 + 10 * MINUTE);
+        await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+        clock.set(T0 + 10 * MINUTE + delta);
+        await expect(store.get('weather:a')).resolves.toBeNull();
+        await expect(store.get('weather:a', { allowStale: true })).resolves.toEqual({
+          value: { v: 1 },
+          expiresAt,
+          stale: true,
+        });
+      });
+
+      test.each([0, 1000])('보존 종료 후 %i ms에 저장소에 남아 있어도 null', async (delta) => {
         const clock = fakeClock(T0);
         const { store, inspect } = await setup({ now: clock.now });
-        const expiresAt = iso(T0 + 10 * MINUTE + 500);
+        await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt: iso(T0 + 10 * MINUTE) });
+        clock.set(T0 + 10 * MINUTE + DAY + delta);
+        expect(await inspect.isStored('weather:a')).toBe(true);
+        await expect(store.get('weather:a', { allowStale: true })).resolves.toBeNull();
+      });
 
-        await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+      test('없는 키는 null', async () => {
+        const { store } = await setup({ now: fakeClock(T0).now });
+        await expect(store.get('weather:none', { allowStale: true })).resolves.toBeNull();
+      });
+    });
 
-        const ttl = await inspect.ttlEpochSeconds('weather:a');
-        expect(Number.isInteger(ttl)).toBe(true);
-        expect(Math.abs(ttl * 1000 - Date.parse(expiresAt))).toBeLessThan(1000);
-      },
-    );
+    testForDynamo(adapter)(`${DYNAMO_ONLY} TTL은 만료 시각에 하루를 더한 epoch 초다`, async () => {
+      const clock = fakeClock(T0);
+      const { store, inspect } = await setup({ now: clock.now });
+      const expiresAt = iso(T0 + 10 * MINUTE + 500);
+
+      await store.put({ key: 'weather:a', value: { v: 1 }, expiresAt });
+
+      const ttl = await inspect.ttlEpochSeconds('weather:a');
+      expect(Number.isInteger(ttl)).toBe(true);
+      expect(ttl).toBe(Math.floor((Date.parse(expiresAt) + DAY) / 1000));
+    });
   });
 }
 

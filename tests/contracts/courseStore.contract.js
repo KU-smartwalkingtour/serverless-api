@@ -21,7 +21,7 @@
 const {
   DYNAMO_ONLY,
   findStorageStyleKeys,
-  testIfSupports,
+  testForDynamo,
   useHarness,
 } = require('./support/contract');
 
@@ -63,7 +63,7 @@ const manyRows = (count) => Array.from({ length: count }, (_, i) => courseRow(i 
 
 const sortedIds = (courses) => courses.map((course) => course.id).sort();
 
-function describeCourseStoreContract(name, makeHarness, { supports = [] } = {}) {
+function describeCourseStoreContract(name, makeHarness, adapter) {
   describe(`CourseStore 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
@@ -139,7 +139,7 @@ function describeCourseStoreContract(name, makeHarness, { supports = [] } = {}) 
         expect(sortedIds(courses)).toEqual(rows.map((row) => row.course_id).sort());
       });
 
-      testIfSupports(supports, 'batchGetLimit')(
+      testForDynamo(adapter)(
         `${DYNAMO_ONLY} 100개 초과 분할: BatchGet 한 번에 100개를 넘는 키를 보내지 않는다`,
         async () => {
           const rows = manyRows(250);
@@ -147,11 +147,13 @@ function describeCourseStoreContract(name, makeHarness, { supports = [] } = {}) 
 
           await store.findByIds(rows.map((row) => row.course_id));
 
-          expect(inspect.maxKeysPerBatchGet()).toBeLessThanOrEqual(100);
+          const maxKeys = inspect.maxKeysPerBatchGet();
+          expect(maxKeys).toBeGreaterThan(0);
+          expect(maxKeys).toBeLessThanOrEqual(100);
         },
       );
 
-      testIfSupports(supports, 'unprocessedKeys')(
+      testForDynamo(adapter)(
         `${DYNAMO_ONLY} 100개 초과 분할: 미처리 키(UnprocessedKeys)는 다시 요청해 누락 없이 반환한다`,
         async () => {
           const rows = manyRows(150);
@@ -166,7 +168,7 @@ function describeCourseStoreContract(name, makeHarness, { supports = [] } = {}) 
         },
       );
 
-      testIfSupports(supports, 'unprocessedKeys')(
+      testForDynamo(adapter)(
         `${DYNAMO_ONLY} 100개 초과 분할: 재시도 후에도 남은 미처리 키는 정상 완료로 숨기지 않고 거부한다`,
         async () => {
           const rows = manyRows(150);
@@ -190,7 +192,7 @@ function describeCourseStoreContract(name, makeHarness, { supports = [] } = {}) 
         expect(sortedIds(summaries)).toEqual(rows.map((row) => row.course_id).sort());
       });
 
-      testIfSupports(supports, 'paging')(
+      testForDynamo(adapter)(
         `${DYNAMO_ONLY} 모든 페이지 읽기: 응답이 여러 페이지(LastEvaluatedKey)로 나뉘어도 끝까지 읽는다`,
         async () => {
           const rows = manyRows(30);

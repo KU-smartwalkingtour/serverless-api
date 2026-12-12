@@ -86,6 +86,24 @@ function describeGpxStoreContract(name, makeHarness) {
     });
 
     test.each([
+      [
+        '위도 범위 초과',
+        gpx([
+          [
+            [91, 0],
+            [1, 1],
+          ],
+        ]),
+      ],
+      [
+        '경도 범위 초과',
+        gpx([
+          [
+            [1, 1],
+            [0, -181],
+          ],
+        ]),
+      ],
       ['XML이 아닌 내용', 'this is not gpx'],
       ['좌표가 하나도 없는 GPX', gpx([])],
     ])(

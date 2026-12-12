@@ -9,12 +9,13 @@
  * 같은 requestId에 다른 내용(km, walkedAt)이 오면 ConflictError다.
  * requestId는 사용자 안에서만 유일하면 된다. 입력 검증(km 범위 등)은 유스케이스가 먼저 한다.
  *
- * 하네스: makeHarness() → { store, simulate?, cleanup? }
+ * 하네스: makeHarness() → { store, inspect?, simulate?, cleanup? }
  *
+ *   inspect.walkCount(userId, requestId), inspect.totalKm(userId)는 실제 저장 상태를 읽는다.
  * 능력(DynamoDB 구현에서만 의미 있는 검사):
  *   'transaction'  simulate.failNextWrite(): 다음 쓰기(TransactWriteItems) 한 번을 실패시킨다
  */
-const { DYNAMO_ONLY, testIfSupports, useHarness } = require('./support/contract');
+const { DYNAMO_ONLY, testForDynamo, useHarness } = require('./support/contract');
 
 const USER = 'user-a';
 const OTHER_USER = 'user-b';
@@ -28,7 +29,7 @@ const walk = (requestId, km, overrides = {}) => ({
   ...overrides,
 });
 
-function describeWalkLogContract(name, makeHarness, { supports = [] } = {}) {
+function describeWalkLogContract(name, makeHarness, adapter) {
   describe(`WalkLog 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
@@ -104,16 +105,21 @@ function describeWalkLogContract(name, makeHarness, { supports = [] } = {}) {
       });
     });
 
-    testIfSupports(supports, 'transaction')(
+    testForDynamo(adapter)(
       `${DYNAMO_ONLY} 기록·누적 갱신은 트랜잭션: 쓰기가 실패하면 둘 다 반영되지 않고, 같은 요청을 다시 보내면 한 번만 반영한다`,
       async () => {
-        const { store, simulate } = await setup();
+        const { store, inspect, simulate } = await setup();
         await store.recordOnce(walk('r1', 1.5));
 
         simulate.failNextWrite();
         await expect(store.recordOnce(walk('r2', 2))).rejects.toThrow();
 
+        expect(await inspect.walkCount(USER, 'r2')).toBe(0);
+        expect(await inspect.totalKm(USER)).toBe(1.5);
+
         const retry = await store.recordOnce(walk('r2', 2));
+        expect(await inspect.walkCount(USER, 'r2')).toBe(1);
+        expect(await inspect.totalKm(USER)).toBe(3.5);
         expect(retry.totalKm).toBe(3.5);
       },
     );

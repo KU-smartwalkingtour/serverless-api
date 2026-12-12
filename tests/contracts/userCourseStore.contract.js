@@ -16,7 +16,7 @@
  * 능력(DynamoDB 구현에서만 의미 있는 검사):
  *   'eventualIndex'  settleIndexes(): GSI 반영을 기다린다(DynamoDB Local은 즉시, mock은 지연 해제)
  */
-const { DYNAMO_ONLY, testIfSupports, useHarness } = require('./support/contract');
+const { DYNAMO_ONLY, testForDynamo, useHarness } = require('./support/contract');
 
 const USER = 'user-a';
 const OTHER_USER = 'user-b';
@@ -34,7 +34,7 @@ const readAll = async (list, userId, limit) => {
   return pages;
 };
 
-function describeUserCourseStoreContract(name, makeHarness, { supports = [] } = {}) {
+function describeUserCourseStoreContract(name, makeHarness, adapter) {
   describe(`UserCourseStore 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
@@ -208,7 +208,7 @@ function describeUserCourseStoreContract(name, makeHarness, { supports = [] } = 
         expect(recent.nextCursor ?? null).toBeNull();
       });
 
-      testIfSupports(supports, 'eventualIndex')(
+      testForDynamo(adapter)(
         `${DYNAMO_ONLY} GSI 최종 일관성: 인덱스 반영을 기다린 뒤에는 최근 목록이 최신순이다`,
         async () => {
           const { store, settleIndexes } = await setup();
