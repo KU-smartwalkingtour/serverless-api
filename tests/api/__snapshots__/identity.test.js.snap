@@ -1,0 +1,512 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`Auth 핸들러 공통 404 핸들러에 없는 routeKey 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
+
+exports[`DELETE /user/withdraw 200 정상 1`] = `
+{
+  "body": {
+    "message": "회원탈퇴 처리가 완료되었습니다.",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /user/profile 200 정상 1`] = `
+{
+  "body": {
+    "allow_location_storage": true,
+    "distance_unit": "km",
+    "email": "walker@example.com",
+    "is_dark_mode_enabled": false,
+    "language": "ko",
+    "nickname": "산책러",
+    "recent_courses_count": 5,
+    "saved_courses_count": 2,
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /user/profile 401 인증 정보 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNAUTHORIZED",
+      "message": "인증되지 않은 요청입니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
+}
+`;
+
+exports[`GET /user/profile 404 사용자 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "USER_NOT_FOUND",
+      "message": "사용자를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
+
+exports[`PATCH /user/password 200 정상 1`] = `
+{
+  "body": {
+    "message": "비밀번호가 성공적으로 변경되었습니다.",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`PATCH /user/password 400 필드 누락 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`PATCH /user/password 401 현재 비밀번호 불일치 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_CREDENTIALS",
+      "message": "이메일 또는 비밀번호가 일치하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
+}
+`;
+
+exports[`PATCH /user/settings 200 정상 1`] = `
+{
+  "body": {
+    "allow_location_storage": true,
+    "distance_unit": "km",
+    "is_dark_mode_enabled": true,
+    "language": "en",
+    "nickname": "새닉네임",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`PATCH /user/settings 400 바꿀 필드 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "NO_FIELDS_TO_UPDATE",
+      "message": "업데이트할 필드가 제공되지 않았습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/forgot-password/send 200 정상 1`] = `
+{
+  "body": {
+    "message": "해당 이메일로 비밀번호 재설정 코드가 전송되었습니다.",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /auth/forgot-password/send 400 입력 검증 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {},
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/forgot-password/send 404 가입하지 않은 이메일 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "USER_NOT_FOUND",
+      "message": "사용자를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;
+
+exports[`POST /auth/forgot-password/verify 200 정상 1`] = `
+{
+  "body": {
+    "message": "비밀번호가 성공적으로 재설정되었습니다.",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /auth/forgot-password/verify 400 인증 코드 불일치 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_VERIFICATION_CODE",
+      "message": "인증 코드가 일치하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/forgot-password/verify 400 입력 검증 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {},
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/login 200 정상 1`] = `
+{
+  "body": {
+    "accessToken": "test-access-token",
+    "expiresIn": 3600,
+    "idToken": "test-id-token",
+    "refreshToken": "test-refresh-token",
+    "user": {
+      "email": "walker@example.com",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "nickname": "산책러",
+    },
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /auth/login 400 의도, 현재 500: 본문이 JSON이 아님 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNEXPECTED_ERROR",
+      "message": "예상치 못한 오류가 발생했습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 500,
+}
+`;
+
+exports[`POST /auth/login 400 입력 검증 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {},
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/login 401 비밀번호 불일치 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_CREDENTIALS",
+      "details": {
+        "message": "아이디 또는 비밀번호가 잘못되었습니다.",
+      },
+      "message": "이메일 또는 비밀번호가 일치하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
+}
+`;
+
+exports[`POST /auth/logout 200 정상 1`] = `
+{
+  "body": {
+    "message": "로그아웃이 성공적으로 완료되었습니다.",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /auth/logout 401 Authorization 헤더 없음 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNAUTHORIZED",
+      "details": {
+        "message": "토큰이 필요합니다.",
+      },
+      "message": "인증되지 않은 요청입니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
+}
+`;
+
+exports[`POST /auth/refresh-token 200 정상 1`] = `
+{
+  "body": {
+    "accessToken": "test-access-token",
+    "expiresIn": 3600,
+    "idToken": "test-id-token",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /auth/refresh-token 400 입력 검증 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {},
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`POST /auth/register 201 정상 1`] = `
+{
+  "body": {
+    "message": "회원가입이 완료되었습니다.",
+    "user": {
+      "email": "walker@example.com",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "nickname": "산책러",
+    },
+    "userConfirmed": true,
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 201,
+}
+`;
+
+exports[`POST /auth/register 400 입력 검증 실패 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {},
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
+exports[`User 핸들러 공통 404 핸들러에 없는 routeKey 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "RESOURCE_NOT_FOUND",
+      "message": "요청한 리소스를 찾을 수 없습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 404,
+}
+`;

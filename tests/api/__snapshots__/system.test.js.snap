@@ -1,0 +1,130 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`GET /api-docs 200 정상: Swagger UI HTML 1`] = `
+{
+  "bodyLength": 26255,
+  "bodySha256": "13f03a9cdf9e1aa2323193f6e32e587f0131109a95d87919ef88828654a9d85a",
+  "headers": {
+    "Cache-Control": "public, max-age=3600",
+    "Content-Type": "text/html; charset=utf-8",
+  },
+  "startsWith": "<!DOCTYPE html>",
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /api-docs/json 200 정상: OpenAPI JSON 1`] = `
+{
+  "bodySha256": "519e0cf5b57d8dc99e4cb7e74cbd150196ffef95ab73499cdff20f1e2a53af38",
+  "headers": {
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "no-store, max-age=0",
+    "Content-Type": "application/json; charset=utf-8",
+  },
+  "info": {
+    "description": "건국대학교 스마트 워킹 투어 API 서버",
+    "title": "ku-smartwalkingtour API",
+    "version": "1.0.0",
+  },
+  "openapi": "3.0.0",
+  "paths": {
+    "/auth/forgot-password/send": [
+      "post",
+    ],
+    "/auth/forgot-password/verify": [
+      "post",
+    ],
+    "/auth/login": [
+      "post",
+    ],
+    "/auth/logout": [
+      "post",
+    ],
+    "/auth/refresh-token": [
+      "post",
+    ],
+    "/auth/register": [
+      "post",
+    ],
+    "/courses/course": [
+      "get",
+    ],
+    "/courses/home": [
+      "get",
+    ],
+    "/courses/{courseId}": [
+      "get",
+    ],
+    "/courses/{courseId}/coordinates": [
+      "get",
+    ],
+    "/health": [
+      "get",
+    ],
+    "/medical/search": [
+      "get",
+    ],
+    "/user/coordinates": [
+      "put",
+    ],
+    "/user/courses/recent-courses": [
+      "get",
+    ],
+    "/user/courses/recent-courses/{courseId}": [
+      "put",
+      "delete",
+    ],
+    "/user/courses/saved-courses": [
+      "get",
+    ],
+    "/user/courses/saved-courses/{courseId}": [
+      "put",
+      "delete",
+    ],
+    "/user/password": [
+      "patch",
+    ],
+    "/user/profile": [
+      "get",
+    ],
+    "/user/settings": [
+      "patch",
+    ],
+    "/user/stats": [
+      "get",
+    ],
+    "/user/stats/walk": [
+      "post",
+    ],
+    "/user/withdraw": [
+      "delete",
+    ],
+    "/weather": [
+      "get",
+    ],
+    "/weather/air-quality": [
+      "get",
+    ],
+    "/weather/summary": [
+      "get",
+    ],
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`GET /health 200 정상 1`] = `
+{
+  "body": {
+    "status": "healthy",
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 200,
+}
+`;
