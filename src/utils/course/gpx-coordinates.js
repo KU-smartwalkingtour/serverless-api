@@ -1,5 +1,5 @@
 /**
- * #45 GPX 원문을 좌표 목록으로 바꾸는 순수 파서. S3·메모리 GpxStore와 기존 course-gpx.js가 함께 쓴다.
+ * #45 GPX 원문을 좌표 목록으로 바꾸는 순수 파서. Courses 핸들러가 S3·메모리 GpxStore에 주입한다.
  * data-access Layer에는 GPX 라이브러리가 없으므로 함수 번들에서 이 파서를 어댑터에 주입한다.
  *
  * - Point, LineString, MultiLineString 좌표를 원래 순서대로 이어 붙이고 소수점 여섯 자리로 반올림한다.
