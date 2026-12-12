@@ -91,6 +91,7 @@ async function loadSstConfig({ stage = 'dev', env = {} } = {}) {
     $interpolate: (strings, ...values) =>
       strings.reduce((acc, s, i) => acc + s + (i < values.length ? values[i] : ''), ''),
     $app: { stage },
+    $cli: { paths: { root: path.dirname(CONFIG_PATH) } },
     sst,
     $util: {
       asset: {

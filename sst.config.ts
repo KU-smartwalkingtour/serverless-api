@@ -208,7 +208,8 @@ export default $config({
       layerName: `ku-swt-${stage}-data-access`,
       compatibleRuntimes: ["nodejs20.x"],
       code: new $util.asset.AssetArchive({
-        "nodejs/node_modules/data-access": new $util.asset.FileArchive("layers/data-access/nodejs"),
+        // Pulumi 엔진은 상대 경로를 .sst/platform 기준으로 해석하므로 프로젝트 루트의 절대 경로를 쓴다.
+        "nodejs/node_modules/data-access": new $util.asset.FileArchive(`${$cli.paths.root}/layers/data-access/nodejs`),
       }),
     });
     const dataAccessConfig = {
