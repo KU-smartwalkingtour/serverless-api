@@ -7,18 +7,6 @@ const { NotFoundError, ValidationError } = require('../../shared/errors');
 const { PROFILE_MUTABLE_FIELDS } = require('../../ports/UserProfileStore');
 const { profileOf, settingsOf } = require('../../shared/profile');
 
-// 기존 호출자가 넘기는 입력 이름도 계속 받는다.
-const aliases = new Map([
-  ['isActive', 'is_active'],
-  ['createdAt', 'created_at'],
-  ['deactivatedAt', 'deleted_at'],
-  ['distanceUnit', 'distance_unit'],
-  ['isDarkModeEnabled', 'is_dark_mode_enabled'],
-  ['allowLocationStorage', 'allow_location_storage'],
-]);
-const normalize = (input) =>
-  Object.fromEntries(Object.entries(input).map(([key, value]) => [aliases.get(key) ?? key, value]));
-
 class InMemoryUserProfileStore {
   constructor() {
     this.profiles = new Map();
@@ -31,14 +19,13 @@ class InMemoryUserProfileStore {
 
   async create(profile) {
     if (!this.profiles.has(profile.userId)) {
-      this.profiles.set(profile.userId, normalize(structuredClone(profile)));
+      this.profiles.set(profile.userId, structuredClone(profile));
     }
     return this.get(profile.userId);
   }
 
   async update({ userId, changes }) {
-    const fields = normalize(changes);
-    const notAllowed = Object.keys(fields).filter(
+    const notAllowed = Object.keys(changes).filter(
       (field) => !PROFILE_MUTABLE_FIELDS.includes(field),
     );
     if (notAllowed.length > 0) {
@@ -48,7 +35,7 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
-    const updated = { ...stored, ...structuredClone(fields) };
+    const updated = { ...stored, ...structuredClone(changes) };
     this.profiles.set(userId, updated);
     return settingsOf(updated);
   }

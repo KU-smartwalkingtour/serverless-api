@@ -23,8 +23,8 @@ const profile = (overrides = {}) => ({
   distance_unit: 'km',
   is_dark_mode_enabled: false,
   allow_location_storage: true,
-  isActive: true,
-  createdAt: '2026-12-01T09:00:00.000Z',
+  is_active: true,
+  created_at: '2026-12-01T09:00:00.000Z',
   ...overrides,
 });
 
@@ -69,24 +69,15 @@ function describeUserProfileStoreContract(name, makeHarness) {
       expect(await store.create(input)).toStrictEqual(published({ allow_location_storage: false }));
     });
 
-    test('기존 설정 입력 이름도 받아 응답 이름으로 반환한다', async () => {
+    test('생성과 변경에 같은 snake_case 설정 이름을 사용한다', async () => {
       const { store } = await setup();
-      await store.create({
-        userId: 'user-a',
-        email: 'user-a@example.com',
-        nickname: '걷는사람',
-        language: 'ko',
-        distanceUnit: 'mi',
-        isDarkModeEnabled: true,
-        allowLocationStorage: true,
-      });
-      expect(await store.get('user-a')).toEqual(
-        published({ distance_unit: 'mi', is_dark_mode_enabled: true }),
-      );
+      const initial = { distance_unit: 'mi', is_dark_mode_enabled: true };
+      await store.create(profile(initial));
+      expect(await store.get('user-a')).toEqual(published(initial));
       expect(
         await store.update({
           userId: 'user-a',
-          changes: { distanceUnit: 'km', isDarkModeEnabled: false },
+          changes: { distance_unit: 'km', is_dark_mode_enabled: false },
         }),
       ).toStrictEqual(settings());
     });
@@ -140,11 +131,13 @@ function describeUserProfileStoreContract(name, makeHarness) {
     test.each([
       ['userId', 'user-b'],
       ['email', 'other@example.com'],
-      ['isActive', false],
+      ['distanceUnit', 'mi'],
+      ['isDarkModeEnabled', true],
+      ['allowLocationStorage', false],
       ['is_active', false],
       ['deleted_at', '2026-12-01T09:00:00Z'],
-      ['createdAt', '2020-01-01T00:00:00.000Z'],
-      ['passwordHash', 'not-allowed'],
+      ['created_at', '2020-01-01T00:00:00.000Z'],
+      ['password_hash', 'not-allowed'],
     ])(
       '허용 필드만 변경: 허용되지 않은 필드 %s가 있으면 ValidationError로 거부하고 아무것도 바꾸지 않는다',
       async (field, value) => {

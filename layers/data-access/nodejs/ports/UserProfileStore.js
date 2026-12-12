@@ -4,12 +4,11 @@
  * @typedef {{nickname:string|null, language:string, distance_unit:string,
  * is_dark_mode_enabled:boolean, allow_location_storage:boolean}} Settings
  * @typedef {Settings & {email:string}} Profile
- * @typedef {{distanceUnit:string,isDarkModeEnabled:boolean,allowLocationStorage:boolean}} LegacySettings
- * @typedef {{userId:string,email:string,isActive?:boolean,createdAt?:string} & Partial<Settings & LegacySettings>} ProfileInput
+ * @typedef {{userId:string,email:string,is_active?:boolean,created_at?:string} & Partial<Settings>} ProfileInput
  * @typedef {Object} UserProfileStore
  * @property {(userId:string) => Promise<Profile|null>} get
  * @property {(profile:ProfileInput) => Promise<Profile>} create
- * @property {(input:{userId:string, changes:Partial<Settings & LegacySettings>}) => Promise<Settings>} update
+ * @property {(input:{userId:string, changes:Partial<Settings>}) => Promise<Settings>} update
  * @property {(input:{userId:string, at:string}) => Promise<Profile & {is_active:false,deleted_at:string}>} deactivate
  */
 
