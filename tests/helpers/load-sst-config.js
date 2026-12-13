@@ -59,6 +59,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
       CognitoUserPool: class {
         constructor() {
           this.id = 'user-pool-id';
+          this.arn = 'arn:aws:cognito-idp:ap-northeast-2:000000000000:userpool/user-pool-id';
         }
         addClient() {
           return { id: 'user-pool-client-id' };

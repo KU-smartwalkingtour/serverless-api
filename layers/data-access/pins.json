@@ -5,13 +5,17 @@
       "AuthFunction": "published",
       "CoursesFunction": "published",
       "UserFunction": "published",
-      "UserActivityFunction": "published"
+      "UserActivityFunction": "published",
+      "CourseCatalogFunction": "published",
+      "IdentityFunction": "published"
     },
     "production": {
       "AuthFunction": "published",
       "CoursesFunction": "published",
       "UserFunction": "published",
-      "UserActivityFunction": "published"
+      "UserActivityFunction": "published",
+      "CourseCatalogFunction": "published",
+      "IdentityFunction": "published"
     }
   }
 }

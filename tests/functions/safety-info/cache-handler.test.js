@@ -8,8 +8,8 @@ const axios = require('axios');
 const { mockClient } = require('aws-sdk-client-mock');
 const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
-const { handler: weatherHandler } = require('../../../src/functions/weather');
-const { handler: medicalHandler } = require('../../../src/functions/medical');
+// #52(D1): 4개 Route 모두 SafetyInfo 도메인 Lambda가 처리한다.
+const { handler: safetyInfoHandler } = require('../../../services/safety-info/handler');
 const { resetCircuitBreakers } = require('../../../services/safety-info/providers');
 const f = require('../../fixtures/safetyInfo');
 
@@ -81,9 +81,9 @@ test('GET /weather: 두 번째 요청은 외부 호출 없이 같은 응답', as
     [f.OPEN_METEO_URL]: f.openMeteoOk,
   });
 
-  const first = await invoke(weatherHandler, 'GET /weather', Q);
+  const first = await invoke(safetyInfoHandler, 'GET /weather', Q);
   expect(axios.get).toHaveBeenCalledTimes(3);
-  const second = await invoke(weatherHandler, 'GET /weather', Q);
+  const second = await invoke(safetyInfoHandler, 'GET /weather', Q);
 
   expect(axios.get).toHaveBeenCalledTimes(3);
   expect(second).toEqual(first);
@@ -110,9 +110,9 @@ test('GET /weather/summary와 GET /weather가 같은 날씨 캐시를 쓴다', a
     [f.KMA_FCST_URL]: f.kmaFcstOk,
     [f.OPEN_METEO_URL]: f.openMeteoOk,
   });
-  const summary = await invoke(weatherHandler, 'GET /weather/summary', Q);
+  const summary = await invoke(safetyInfoHandler, 'GET /weather/summary', Q);
   axios.get.mockClear();
-  await invoke(weatherHandler, 'GET /weather', Q);
+  await invoke(safetyInfoHandler, 'GET /weather', Q);
   expect(axios.get.mock.calls.map(([url]) => url)).toEqual([f.OPEN_METEO_URL]);
   expect(summary.body[0].fcstTime).toBe('2100');
 });
@@ -120,8 +120,8 @@ test('GET /weather/summary와 GET /weather가 같은 날씨 캐시를 쓴다', a
 test('GET /medical/search: 같은 조건은 캐시, 응답 형식은 그대로', async () => {
   routeAxios({ [f.NMC_URL]: f.nmcResponse([f.nmcItem(1)]) });
   const S = { Q0: '서울특별시', Q1: '광진구' };
-  const first = await invoke(medicalHandler, 'GET /medical/search', S);
-  const second = await invoke(medicalHandler, 'GET /medical/search', {
+  const first = await invoke(safetyInfoHandler, 'GET /medical/search', S);
+  const second = await invoke(safetyInfoHandler, 'GET /medical/search', {
     Q1: '광진구',
     Q0: '서울특별시',
   });
@@ -134,7 +134,7 @@ test('캐시 테이블 접근이 실패해도 외부에서 답한다 (fail-open)
   ddbMock.on(GetCommand).rejects(new Error('AccessDeniedException'));
   ddbMock.on(PutCommand).rejects(new Error('AccessDeniedException'));
   routeAxios({ [f.OPEN_METEO_URL]: f.openMeteoOk });
-  const res = await invoke(weatherHandler, 'GET /weather/airquality', Q);
+  const res = await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
   expect(res.statusCode).toBe(200);
   expect(res.body.pm10Value).toBe(31.4);
 });
@@ -142,8 +142,8 @@ test('캐시 테이블 접근이 실패해도 외부에서 답한다 (fail-open)
 test('SAFETY_CACHE_TABLE_NAME이 없으면(production) DynamoDB를 부르지 않는다', async () => {
   delete process.env.SAFETY_CACHE_TABLE_NAME;
   routeAxios({ [f.OPEN_METEO_URL]: f.openMeteoOk });
-  await invoke(weatherHandler, 'GET /weather/airquality', Q);
-  await invoke(weatherHandler, 'GET /weather/airquality', Q);
+  await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
+  await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
   expect(ddbMock.calls()).toHaveLength(0);
   expect(axios.get).toHaveBeenCalledTimes(2);
 });
@@ -166,7 +166,7 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather: 정상이면 sources와 헤더가 모두 ok', async () => {
     routeAxios(okRoutes);
-    const res = await invoke(weatherHandler, 'GET /weather', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather', Q);
     expect(res.statusCode).toBe(200);
     expect(res.body.sources).toEqual({ weather: 'ok', airQuality: 'ok' });
     expect(res.sourceStatus).toBe('weather=ok, airQuality=ok');
@@ -174,12 +174,12 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather: 다음 시각에 외부가 모두 실패하면 지난 시각의 캐시를 stale로 준다', async () => {
     routeAxios(okRoutes);
-    const fresh = await invoke(weatherHandler, 'GET /weather', Q);
+    const fresh = await invoke(safetyInfoHandler, 'GET /weather', Q);
 
     // 2시간 뒤: 시각 칸 키는 달라지고 캐시도 만료됐다. 외부는 모두 실패한다.
     jest.setSystemTime(NOW.getTime() + 2 * HOUR_MS);
     routeAxios(downRoutes);
-    const res = await invoke(weatherHandler, 'GET /weather', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather', Q);
 
     expect(res.statusCode).toBe(200);
     expect(res.body.weather).toEqual(fresh.body.weather);
@@ -190,7 +190,7 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather: 한쪽만 stale도 없이 실패하면 그쪽만 null + unavailable', async () => {
     routeAxios({ ...okRoutes, [f.OPEN_METEO_URL]: new Error('Open-Meteo down') });
-    const res = await invoke(weatherHandler, 'GET /weather', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather', Q);
     expect(res.statusCode).toBe(200);
     expect(res.body.airQuality).toBeNull();
     expect(res.body.sources).toEqual({ weather: 'ok', airQuality: 'unavailable' });
@@ -198,7 +198,7 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather: 둘 다 실패하고 stale도 없으면 503 WEATHER_API_ERROR', async () => {
     routeAxios(downRoutes);
-    const res = await invoke(weatherHandler, 'GET /weather', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather', Q);
     expect(res.statusCode).toBe(503);
     expect(res.body.error.code).toBe('WEATHER_API_ERROR');
     expect(res.sourceStatus).toBe('weather=unavailable, airQuality=unavailable');
@@ -206,10 +206,10 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather/summary: stale이면 200 + 본문 배열 그대로, 헤더로만 stale', async () => {
     routeAxios(okRoutes);
-    const fresh = await invoke(weatherHandler, 'GET /weather/summary', Q);
+    const fresh = await invoke(safetyInfoHandler, 'GET /weather/summary', Q);
     jest.setSystemTime(NOW.getTime() + 2 * HOUR_MS);
     routeAxios(downRoutes);
-    const res = await invoke(weatherHandler, 'GET /weather/summary', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather/summary', Q);
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual(fresh.body);
     expect(Array.isArray(res.body)).toBe(true);
@@ -218,15 +218,15 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /weather/airquality: stale이면 200 + sources.airQuality stale, 없으면 503', async () => {
     routeAxios(downRoutes);
-    const none = await invoke(weatherHandler, 'GET /weather/airquality', Q);
+    const none = await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
     expect(none.statusCode).toBe(503);
     expect(none.body.error.code).toBe('AIRKOREA_API_ERROR');
 
     routeAxios(okRoutes);
-    await invoke(weatherHandler, 'GET /weather/airquality', Q);
+    await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
     jest.setSystemTime(NOW.getTime() + 2 * HOUR_MS);
     routeAxios(downRoutes);
-    const res = await invoke(weatherHandler, 'GET /weather/airquality', Q);
+    const res = await invoke(safetyInfoHandler, 'GET /weather/airquality', Q);
     expect(res.statusCode).toBe(200);
     expect(res.body.pm10Value).toBe(31.4);
     expect(res.body.sources).toEqual({ airQuality: 'stale' });
@@ -236,18 +236,18 @@ describe('부분 응답 (#64, D16)', () => {
   test('GET /medical/search: 만료(1일) 뒤 외부가 실패하면 stale, 보존 기간도 지나면 503', async () => {
     const S = { Q0: '서울특별시', Q1: '광진구' };
     routeAxios({ [f.NMC_URL]: f.nmcResponse([f.nmcItem(1)]) });
-    const fresh = await invoke(medicalHandler, 'GET /medical/search', S);
+    const fresh = await invoke(safetyInfoHandler, 'GET /medical/search', S);
     expect(fresh.sourceStatus).toBe('medical=ok');
 
     routeAxios({ [f.NMC_URL]: new Error('NMC down') });
     jest.setSystemTime(NOW.getTime() + DAY_MS + HOUR_MS);
-    const stale = await invoke(medicalHandler, 'GET /medical/search', S);
+    const stale = await invoke(safetyInfoHandler, 'GET /medical/search', S);
     expect(stale.statusCode).toBe(200);
     expect(stale.body).toEqual(fresh.body);
     expect(stale.sourceStatus).toBe('medical=stale');
 
     jest.setSystemTime(NOW.getTime() + 2 * DAY_MS);
-    const gone = await invoke(medicalHandler, 'GET /medical/search', S);
+    const gone = await invoke(safetyInfoHandler, 'GET /medical/search', S);
     expect(gone.statusCode).toBe(503);
     expect(gone.body.error.code).toBe('UNEXPECTED_ERROR');
     expect(gone.sourceStatus).toBe('medical=unavailable');
@@ -255,14 +255,14 @@ describe('부분 응답 (#64, D16)', () => {
 
   test('GET /medical/search: 외부 오류(resultCode)를 빈 목록으로 주지 않는다', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(undefined, '30') });
-    const res = await invoke(medicalHandler, 'GET /medical/search', { Q0: '서울특별시' });
+    const res = await invoke(safetyInfoHandler, 'GET /medical/search', { Q0: '서울특별시' });
     expect(res.statusCode).toBe(503);
     expect(res.body).not.toEqual([]);
   });
 
   test('결과가 정말 없으면(resultCode 00, 항목 없음) 200 빈 목록', async () => {
     routeAxios({ [f.NMC_URL]: f.nmcResponse(undefined) });
-    const res = await invoke(medicalHandler, 'GET /medical/search', { Q0: '서울특별시' });
+    const res = await invoke(safetyInfoHandler, 'GET /medical/search', { Q0: '서울특별시' });
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual([]);
     expect(res.sourceStatus).toBe('medical=ok');
