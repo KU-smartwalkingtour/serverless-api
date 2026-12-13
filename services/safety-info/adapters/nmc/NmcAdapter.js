@@ -50,8 +50,12 @@ const ITEM_TO_FIELD = {
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7, 8];
 
+/**
+ * NMC는 기본으로 XML을 준다. 어댑터는 JSON 본문(response.header)을 읽으므로 _type=json을 항상 보낸다(#144).
+ * XML을 받으면 키가 맞아도 resultCode를 읽지 못해 모든 검색이 503이 됐다.
+ */
 const toParams = (query, serviceKey) => {
-  const params = { ServiceKey: serviceKey };
+  const params = { ServiceKey: serviceKey, _type: 'json' };
   for (const [field, param] of Object.entries(QUERY_TO_PARAM)) {
     if (query[field] !== undefined) params[param] = query[field];
   }
@@ -75,6 +79,24 @@ const toMedicalFacility = (item) => {
     return h;
   });
   return facility;
+};
+
+const MAX_LOGGED_BODY = 300;
+
+/**
+ * 로그용 응답 본문 요약. 키는 원문과 URL 인코딩 형태 모두 가리고 길이를 자른다.
+ * 로거가 객체 인자를 남기지 않으므로(#28) 진단에 필요한 값은 메시지 문자열에 넣는다.
+ */
+const summarize = (data, serviceKey) => {
+  let text = typeof data === 'string' ? data : JSON.stringify(data);
+  if (text === undefined) return '';
+  if (serviceKey) {
+    for (const secret of new Set([serviceKey, encodeURIComponent(serviceKey)])) {
+      text = text.split(secret).join('<KEY>');
+    }
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  return text.length > MAX_LOGGED_BODY ? `${text.slice(0, MAX_LOGGED_BODY)}...` : text;
 };
 
 const unavailable = (cause, reason) =>
@@ -125,12 +147,10 @@ class NmcAdapter {
       result = (await this.http.get(url, config)).data;
     } catch (error) {
       if (error.response) {
-        logger.error('NMC API HTTP error', {
-          status: error.response.status,
-          data: error.response.data,
-        });
+        const { status, data } = error.response;
+        logger.error(`NMC API HTTP error ${status}: ${summarize(data, this.serviceKey)}`);
       } else {
-        logger.error(`Medical API error: ${error.message}`);
+        logger.error(`Medical API error: ${summarize(error.message, this.serviceKey)}`);
       }
       throw unavailable(error);
     }
@@ -143,10 +163,11 @@ class NmcAdapter {
     const header = result.response?.header;
     if (header?.resultCode !== '00') {
       // 오류 응답을 빈 목록으로 주면 "근처 병원 없음"으로 오해된다(D16). 실패로 바꿔 stale 또는 503이 되게 한다.
-      logger.warn('NMC API returned error', {
-        code: header?.resultCode,
-        msg: header?.resultMsg,
-      });
+      logger.warn(
+        header
+          ? `NMC API returned error ${header.resultCode}: ${header.resultMsg}`
+          : `NMC API returned unexpected body: ${summarize(result, this.serviceKey)}`,
+      );
       throw unavailable();
     }
 
@@ -163,6 +184,7 @@ module.exports = {
   NmcAdapter,
   toParams,
   toMedicalFacility,
+  summarize,
   QUERY_TO_PARAM,
   ITEM_TO_FIELD,
 };

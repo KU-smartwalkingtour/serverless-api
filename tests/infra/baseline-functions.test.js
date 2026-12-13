@@ -216,7 +216,7 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       functions.SafetyInfoFunction,
       {
         KMA_API_KEY: 'fixture',
-        NMC_HOSPITAL_ENDPOINT: 'http://apis.data.go.kr/B551182/hospInfoServicev2',
+        NMC_HOSPITAL_ENDPOINT: 'https://apis.data.go.kr/B552657/HsptlAsembySearchService',
         NMC_HOSPITAL_KEY: 'nmc-fixture',
         SAFETY_CACHE_TABLE_NAME: cache.name,
       },

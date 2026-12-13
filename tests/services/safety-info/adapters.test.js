@@ -16,6 +16,7 @@ const {
   toForecastResponse,
 } = require('../../../services/safety-info/http/legacyFormat');
 const f = require('../../fixtures/safetyInfo');
+const { logger } = require('../../../src/utils/logger');
 
 /** URL별로 응답하는 가짜 http 클라이언트 */
 const fakeHttp = (routes) => {
@@ -148,6 +149,7 @@ describe('NmcAdapter', () => {
     await adapter.search({ sido: '서울특별시', department: 'D001', name: '건대' });
     expect(http.calls[0].params).toEqual({
       ServiceKey: 'svc',
+      _type: 'json',
       Q0: '서울특별시',
       QD: 'D001',
       QN: '건대',
@@ -203,6 +205,73 @@ describe('NmcAdapter', () => {
       provider: 'medical',
     });
   });
+
+  describe('#144 실패 원인 로그 (로거가 객체 인자를 남기지 않아 메시지에 넣는다, #28)', () => {
+    const KEY = 'abc/def+ghi==';
+    const messages = (spy) => spy.mock.calls.map(([msg]) => msg);
+    const adapterWith = (route) =>
+      new NmcAdapter({
+        endpoint: f.NMC_ENDPOINT,
+        serviceKey: KEY,
+        http: fakeHttp({ [f.NMC_URL]: route }),
+      });
+    let error;
+    let warn;
+    beforeEach(() => {
+      error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test('HTTP 오류 응답은 상태와 공공데이터포털 오류 본문을 남기고, 키는 가린다', async () => {
+      const err = new Error('Request failed with status code 403');
+      err.response = {
+        status: 403,
+        data: `<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg>\n<returnReasonCode>30</returnReasonCode><key>${encodeURIComponent(KEY)}</key><raw>${KEY}</raw></cmmMsgHeader></OpenAPI_ServiceResponse>`,
+      };
+      await expect(adapterWith(err).search({ sido: 'x' })).rejects.toMatchObject({
+        name: 'ProviderUnavailable',
+      });
+      const [msg] = messages(error);
+      expect(msg).toMatch(/^NMC API HTTP error 403: /);
+      expect(msg).toContain('SERVICE_KEY_IS_NOT_REGISTERED_ERROR');
+      expect(msg).toContain('<returnReasonCode>30</returnReasonCode>');
+      expect(msg).not.toContain(KEY);
+      expect(msg).not.toContain(encodeURIComponent(KEY));
+      expect(msg).not.toContain('\n');
+    });
+
+    test('긴 오류 본문은 잘라서 남긴다', async () => {
+      const err = new Error('Request failed with status code 500');
+      err.response = { status: 500, data: 'x'.repeat(1000) };
+      await expect(adapterWith(err).search({ sido: 'x' })).rejects.toThrow();
+      const [msg] = messages(error);
+      expect(msg.length).toBeLessThan(400);
+      expect(msg).toMatch(/\.\.\.$/);
+    });
+
+    test('resultCode 오류는 코드와 메시지를 남긴다', async () => {
+      const adapter = adapterWith(f.nmcResponse(undefined, '22'));
+      await expect(adapter.search({ sido: 'x' })).rejects.toThrow();
+      expect(messages(warn)).toEqual(['NMC API returned error 22: SERVICE ERROR']);
+    });
+
+    test('JSON이 아닌 본문(XML)은 실패로 보고 본문 앞부분을 남긴다', async () => {
+      const xml =
+        '<?xml version="1.0"?><response><header><resultCode>00</resultCode></header></response>';
+      await expect(adapterWith(xml).search({ sido: 'x' })).rejects.toMatchObject({
+        name: 'ProviderUnavailable',
+      });
+      expect(messages(warn)).toEqual([`NMC API returned unexpected body: ${xml}`]);
+    });
+
+    test('연결 오류 메시지에 키가 섞여 있어도 가린다', async () => {
+      await expect(
+        adapterWith(new Error(`connect ETIMEDOUT ?ServiceKey=${KEY}`)).search({ sido: 'x' }),
+      ).rejects.toThrow();
+      expect(messages(error)).toEqual(['Medical API error: connect ETIMEDOUT ?ServiceKey=<KEY>']);
+    });
+  });
 });
 
 describe('GET /medical/search 요청 번역', () => {
@@ -239,6 +308,13 @@ describe('GET /medical/search 요청 번역', () => {
     const adapter = new NmcAdapter({ endpoint: f.NMC_ENDPOINT, serviceKey: 'svc', http });
     await adapter.search(toMedicalQuery({ Q0: '서울특별시', ServiceKey: 'attacker-key' }));
     expect(http.calls[0].params.ServiceKey).toBe('svc');
+  });
+
+  test('요청으로 응답 형식(_type)을 바꿀 수 없다 (#144: 어댑터는 JSON만 읽는다)', async () => {
+    const http = fakeHttp({ [f.NMC_URL]: f.nmcResponse([]) });
+    const adapter = new NmcAdapter({ endpoint: f.NMC_ENDPOINT, serviceKey: 'svc', http });
+    await adapter.search(toMedicalQuery({ Q0: '서울특별시', _type: 'xml' }));
+    expect(http.calls[0].params._type).toBe('json');
   });
 });
 
