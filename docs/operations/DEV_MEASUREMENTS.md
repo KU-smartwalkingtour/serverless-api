@@ -91,6 +91,20 @@ node scripts/measure/safety-latency.js --samples 20 --repeat 5
 - 해석: 개선은 격자 변환 API 호출을 없앤 효과다. 응답 멈춤은 주로 격자 변환 API에서 났던 것으로 본다. 시도당 timeout은 이번 표본에서 발동하지 않았고, 예보 API가 멈출 때의 안전장치로 둔다.
 - 대기질은 두 쪽 모두 20/20 정상이고, 의료시설은 두 쪽 모두 503이다(#144).
 
+## #144 재측정 (의료시설 검색)
+
+공유 dev의 의료시설 503은 원인이 두 가지였다. 키가 이 API(B552657 HsptlAsembySearchService)에 승인돼 있지 않았고(403, 코드 30), 이 API는 기본으로 XML을 주는데 어댑터는 JSON만 읽었다. 새 키로 바꾸고 요청에 `_type=json`을 붙인 코드(#144)를 개인 stage에 배포해 쟀다. 명령은 `--routes medical --samples 20 --repeat 5`다.
+
+| 측정 (2026-12-13 22:02 KST, 개인 stage) | HTTP | 출처 상태 | 응답 시간 | 3초 초과 |
+|---|---|---|---|---|
+| cold (서울 20개 구) | 200 20/20 | `ok` 20/20 | min 469, p50 508, p95 683, max 2451 ms | 0 |
+| warm (같은 구 5회) | 200 5/5 | `ok` 5/5 | min 28, p50 34, p95 54 ms | 0 |
+
+- 캐시 적중은 외부 호출보다 약 470ms(p50) 빠르다.
+- TTL 1일 근거: 병·의원 목록과 진료 시간은 하루 안에 자주 바뀌지 않는다. 캐시 적중 시간은 날씨·대기질(30~105ms)과 같은 범위다. 1일 동안 같은 응답을 줘도 된다고 보고 유지한다.
+- cold 최대 2451ms 1건이 어떤 요청이었는지(첫 요청의 Lambda cold start인지, 재시도인지)는 확인하지 않았다. 3초 기한 안이다.
+- 공유 dev 수치는 병합·배포 뒤 다시 잰다.
+
 개인 stage에서 잴 때 주의할 점:
 - `sst dev`가 아니라 `sst deploy`로 배포한다. `sst dev`로 띄운 적이 있는 stage는 함수 `Handler`가 `bootstrap`(Live 모드 중계)으로 남아 있을 수 있다. `aws lambda get-function-configuration`으로 확인한다.
 - `layers/data-access/pins.json`에 그 stage가 없으면 기존 함수는 처음 연결된 Layer를 계속 쓴다. 측정 전에 로컬에서만 그 stage의 함수를 `"published"`로 두고 배포한 뒤 되돌린다.
