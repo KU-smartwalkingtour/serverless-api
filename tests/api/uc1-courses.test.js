@@ -1,16 +1,15 @@
 /**
- * #40 응답 스냅샷: UC1 코스 탐색 (Courses Lambda, 4개 Route).
+ * #40 응답 스냅샷: UC1 코스 탐색 (CourseCatalog 도메인 Lambda, 4개 Route. #52 이전 Courses Lambda).
  * describe 이름은 sst.config.ts의 routeKey와 같아야 한다(route-coverage.test.js가 확인).
  */
 const { invoke, useFixedClock } = require('../helpers/api-harness');
-const { handler: getHomeCoursesHandler } = require('../../services/course-catalog/handler');
 
 const { Readable } = require('stream');
 const { mockClient } = require('aws-sdk-client-mock');
 const { DynamoDBDocumentClient, GetCommand, ScanCommand } = require('@aws-sdk/lib-dynamodb');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 
-const { handler } = require('../../src/functions/courses');
+const { handler } = require('../../services/course-catalog/handler');
 const { TABLES } = require('../../src/config/dynamodb');
 const { COURSE_ID, courseItem, courseList, gpxXml, fakeExternalApis } = require('../fixtures/api');
 
@@ -51,13 +50,11 @@ describe('GET /courses/home', () => {
   const route = 'GET /courses/home';
 
   test('200 정상: 가까운 순 n개', async () => {
-    expect(
-      await invoke(getHomeCoursesHandler, route, { query: { ...HERE, n: '2' } }),
-    ).toMatchSnapshot();
+    expect(await invoke(handler, route, { query: { ...HERE, n: '2' } })).toMatchSnapshot();
   });
 
   test('400 필수 쿼리(n) 누락', async () => {
-    expect(await invoke(getHomeCoursesHandler, route, { query: HERE })).toMatchSnapshot();
+    expect(await invoke(handler, route, { query: HERE })).toMatchSnapshot();
   });
 });
 

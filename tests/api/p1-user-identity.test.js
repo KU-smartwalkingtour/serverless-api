@@ -1,5 +1,5 @@
 /**
- * #49 실제 핸들러 회귀 검사: User·Auth·UserActivity 핸들러가 새 유스케이스와 포트를 거치는지,
+ * #49 실제 핸들러 회귀 검사: UserActivity·Identity 도메인 핸들러(#52)가 새 유스케이스와 포트를 거치는지,
  * 의도적으로 바꾼 동작(삭제된 코스 제외, 손상된 누적값 오류, 최근 기록 결과의 정확한 시각)을 확인한다.
  * 기존 응답 형식은 uc2-user-activity·identity 스냅샷이 확인한다. 이 파일은 스냅샷을 만들지 않는다.
  */
@@ -22,8 +22,7 @@ const {
   InitiateAuthCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 
-const user = require('../../src/functions/user');
-const auth = require('../../src/functions/auth');
+const identity = require('../../services/identity/handler');
 const userActivity = require('../../services/user-activity/handler');
 const { TABLES, GSI } = require('../../src/config/dynamodb');
 const {
@@ -78,7 +77,7 @@ describe('PUT /user/courses/recent-courses/{courseId}', () => {
       .on(GetCommand, { TableName: TABLES.USER_COURSE, Key: recentKey, ConsistentRead: true })
       .resolves({ Item: stored });
 
-    const res = await invoke(user.handler, route, request);
+    const res = await invoke(userActivity.handler, route, request);
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({
@@ -98,7 +97,7 @@ describe('PUT /user/courses/recent-courses/{courseId}', () => {
 
   test('201 신규: 쓰기 한 번으로 끝나고 이번 시각을 최초·마지막 조회 시각으로 돌려준다', async () => {
     ddbMock.on(UpdateCommand, { TableName: TABLES.USER_COURSE, Key: recentKey }).resolves({});
-    const res = await invoke(user.handler, route, request);
+    const res = await invoke(userActivity.handler, route, request);
     expect(res.statusCode).toBe(201);
     expect(res.body.data).toMatchObject({ viewed_at: NOW, updated_at: NOW });
     expect(inputs(UpdateCommand)[0]).toMatchObject({ ReturnValues: 'ALL_OLD' });
@@ -128,7 +127,7 @@ describe('GET /user/courses/saved-courses', () => {
       Responses: { [TABLES.COURSE_DATA]: courseList() },
     }));
 
-    const res = await invoke(user.handler, route);
+    const res = await invoke(userActivity.handler, route);
 
     expect(res.statusCode).toBe(200);
     expect(res.body.map((card) => [card.course_id, card.saved_at])).toEqual([
@@ -144,7 +143,7 @@ describe('GET /user/courses/saved-courses', () => {
       .resolves({ Items: savedLinks(USER_ID) });
     ddbMock.on(BatchGetCommand).rejects(new Error('일시적 장애'));
 
-    const res = await invoke(user.handler, route);
+    const res = await invoke(userActivity.handler, route);
 
     expect(res.statusCode).toBe(500);
     expect(res.body.error.code).toBe('UNEXPECTED_ERROR');
@@ -162,7 +161,7 @@ describe('GET /user/stats', () => {
     ddbMock.on(GetCommand, activityKey).resolves({
       Item: { user_id: USER_ID, latitude: 37.5, longitude: 127, updated_at: NOW },
     });
-    for (const handler of [userActivity.handler, user.handler]) {
+    for (const handler of [userActivity.handler]) {
       const res = await invoke(handler, route);
       expect(res).toMatchObject({
         statusCode: 200,
@@ -177,7 +176,7 @@ describe('GET /user/stats', () => {
       ddbMock.on(GetCommand, activityKey).resolves({
         Item: { user_id: USER_ID, total_walk_distance_km: total, updated_at: NOW },
       });
-      for (const handler of [userActivity.handler, user.handler]) {
+      for (const handler of [userActivity.handler]) {
         const res = await invoke(handler, route);
         expect(res.statusCode).toBe(500);
         expect(res.body.error.code).toBe('UNEXPECTED_ERROR');
@@ -194,7 +193,7 @@ describe('POST /user/stats/walk', () => {
     ddbMock
       .on(UpdateCommand, { TableName: TABLES.USER })
       .resolves({ Attributes: { total_walk_distance_km: 3.2, updated_at: NOW } });
-    const res = await invoke(user.handler, route, { body: { distance_km: 3.2 } });
+    const res = await invoke(userActivity.handler, route, { body: { distance_km: 3.2 } });
     expect(res).toMatchObject({ statusCode: 200, body: { new_total: 3.2 } });
     expect(inputs(UpdateCommand)).toEqual([
       expect.objectContaining({
@@ -208,7 +207,7 @@ describe('POST /user/stats/walk', () => {
 
   test('500: 저장된 누적값이 손상돼 조건이 실패하면 오류로 응답한다', async () => {
     ddbMock.on(UpdateCommand, { TableName: TABLES.USER }).rejects(conditionFailed());
-    const res = await invoke(user.handler, route, { body: { distance_km: 1 } });
+    const res = await invoke(userActivity.handler, route, { body: { distance_km: 1 } });
     expect(res.statusCode).toBe(500);
   });
 });
@@ -218,7 +217,9 @@ describe('PUT /user/coordinates', () => {
 
   test('200: 활동 행에 위치와 갱신 시각만 쓰고 누적 거리는 건드리지 않는다', async () => {
     ddbMock.on(UpdateCommand, { TableName: TABLES.USER }).resolves({});
-    const res = await invoke(user.handler, route, { body: { latitude: 37.5, longitude: 127.1 } });
+    const res = await invoke(userActivity.handler, route, {
+      body: { latitude: 37.5, longitude: 127.1 },
+    });
     expect(res.statusCode).toBe(200);
     expect(inputs(UpdateCommand)).toEqual([
       {
@@ -251,7 +252,7 @@ describe('DELETE /user/withdraw', () => {
       .resolves({ Items: [{ user_id: USER_ID, sort_key: 'TOKEN#b' }] });
     ddbMock.on(UpdateCommand, { TableName: TABLES.AUTH_DATA }).resolves({});
 
-    const res = await invoke(user.handler, route);
+    const res = await invoke(identity.handler, route);
 
     expect(res.statusCode).toBe(200);
     const updates = inputs(UpdateCommand);
@@ -269,7 +270,7 @@ describe('DELETE /user/withdraw', () => {
 
   test('500: 프로필이 없으면 토큰을 조회·폐기하지 않는다(기존 순서 유지)', async () => {
     ddbMock.on(UpdateCommand, profileKey).rejects(conditionFailed());
-    const res = await invoke(user.handler, route);
+    const res = await invoke(identity.handler, route);
     expect(res.statusCode).toBe(500);
     expect(inputs(QueryCommand)).toEqual([]);
   });
@@ -284,7 +285,7 @@ describe('POST /auth/register', () => {
     cognitoMock.on(AdminConfirmSignUpCommand).rejects(new Error('관리자 확인 실패'));
     ddbMock.on(PutCommand, { TableName: TABLES.USER }).resolves({});
 
-    const res = await invoke(auth.handler, route, { userId: null, body });
+    const res = await invoke(identity.handler, route, { userId: null, body });
 
     expect(res.statusCode).toBe(201);
     expect(cognitoMock.commandCalls(AdminUpdateUserAttributesCommand)).toHaveLength(0);
@@ -316,7 +317,7 @@ describe('POST /auth/register', () => {
     cognitoMock.on(AdminUpdateUserAttributesCommand).resolves({});
     ddbMock.on(PutCommand).rejects(new Error('저장 실패'));
 
-    const res = await invoke(auth.handler, route, { userId: null, body });
+    const res = await invoke(identity.handler, route, { userId: null, body });
 
     expect(res.statusCode).toBe(500);
     expect(res.body.error).toEqual({
@@ -328,7 +329,7 @@ describe('POST /auth/register', () => {
 
   test('409: 이미 있는 이메일은 Cognito 오류를 기존 코드로 바꾸고 프로필을 쓰지 않는다', async () => {
     cognitoMock.on(SignUpCommand).rejects(awsError('UsernameExistsException', 'exists'));
-    const res = await invoke(auth.handler, route, { userId: null, body });
+    const res = await invoke(identity.handler, route, { userId: null, body });
     expect(res.statusCode).toBe(409);
     expect(res.body.error.code).toBe('EMAIL_ALREADY_EXISTS');
     expect(inputs(PutCommand)).toEqual([]);
@@ -343,7 +344,7 @@ describe('POST /auth/login', () => {
     ddbMock.on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' }).resolves({
       Items: [],
     });
-    const res = await invoke(auth.handler, route, {
+    const res = await invoke(identity.handler, route, {
       userId: null,
       body: { email: USER_EMAIL, password: 'password-1234' },
     });

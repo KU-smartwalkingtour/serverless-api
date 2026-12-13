@@ -1,4 +1,8 @@
-/** #116 · P1 6절, PORT_CONTRACTS 1절. AWS 없이 대표 조회 규칙을 확인한다. */
+/**
+ * #116 · P1 6절, PORT_CONTRACTS 1절. AWS 없이 대표 조회 규칙을 확인한다.
+ * #52(D1): 대표 경로 하나씩만 받던 도메인 핸들러 4개가 이제 업무 Route 27개를 모두 받는다.
+ * Route별 응답은 tests/api 스냅샷이, Route 배치는 tests/infra/baseline-functions.test.js가 확인한다.
+ */
 const { InMemoryCourseStore } = require('data-access/adapters/memory/InMemoryCourseStore');
 const { InMemoryWalkLog } = require('data-access/adapters/memory/InMemoryWalkLog');
 const {
@@ -50,5 +54,23 @@ test('프로필이 없으면 404, 있으면 해당 사용자의 저장·최근 �
     ...profile,
     saved_courses_count: 1,
     recent_courses_count: 0,
+  });
+});
+
+describe('#52 도메인 핸들러는 맡지 않은 routeKey에 AWS 호출 없이 404를 준다', () => {
+  const event = (routeKey) => ({
+    routeKey,
+    requestContext: { authorizer: { jwt: { claims: { sub: 'u' } } } },
+  });
+  test.each([
+    ['course-catalog', 'GET /user/stats'],
+    ['user-activity', 'GET /user/profile'],
+    ['identity', 'GET /user/stats'],
+    ['safety-info', 'GET /courses/home'],
+  ])('%s 핸들러에 %s', async (service, routeKey) => {
+    const { handler } = require(`../../services/${service}/handler`);
+    const res = await handler(event(routeKey));
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body).error.code).toBe(ERROR_CODES.RESOURCE_NOT_FOUND);
   });
 });

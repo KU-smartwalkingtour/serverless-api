@@ -37,15 +37,25 @@ const KNOWN_PORTS = new Set([
 ]);
 const ADAPTER_PREFIX = /^(Dynamo|InMemory|S3|Cognito)/;
 
-/** 조립 지점 → 조립 가능한 Layer 포트(ports), 서비스 로컬 adapters/를 쓸 수 있는 서비스(services). */
+/**
+ * 조립 지점 → 조립 가능한 Layer 포트(ports), 서비스 로컬 adapters/를 쓸 수 있는 서비스(services).
+ * #52(D1): 도메인 Lambda 4개의 목록은 각 핸들러가 실제로 조립하는 포트와 같고, sst.config.ts의 함수별 IAM과 맞춘다.
+ */
 const ASSEMBLY = {
   'services/course-catalog/handler.js': { ports: ['CourseStore', 'GpxStore'] },
-  'services/user-activity/handler.js': { ports: ['WalkLog'] },
-  'services/identity/handler.js': { ports: ['UserProfileStore', 'UserCourseStore'] },
+  'services/user-activity/handler.js': {
+    ports: ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
+  },
+  // UserCourseStore는 getCounts만 쓴다(규칙 5).
+  'services/identity/handler.js': {
+    ports: ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore', 'PasswordCredentialStore'],
+    services: ['identity'],
+  },
   'services/safety-info/handler.js': { ports: ['SafetyCache'], services: ['safety-info'] },
   'services/safety-info/providers.js': { ports: ['SafetyCache'], services: ['safety-info'] },
+  // 아래 src/functions 5개는 #52에서 Route가 모두 도메인 Lambda로 옮겨졌다. 함수와 함께 #53에서 지운다.
   'src/functions/courses/index.js': { ports: ['CourseStore', 'GpxStore'] },
-  // 여러 도메인이 함께 있는 기존 User 핸들러만의 예외. #52에서 도메인 Lambda로 옮기며 없앤다.
+  // 여러 도메인이 함께 있는 기존 User 핸들러만의 예외.
   'src/functions/user/index.js': {
     ports: [
       'UserProfileStore',

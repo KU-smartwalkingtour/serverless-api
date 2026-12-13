@@ -34,6 +34,31 @@ describe('저장소 전체', () => {
       expect(ctx.scan(file).specs.map((s) => ctx.resolve(file, s))).toContain(target);
   });
 
+  // #52(D1): 허용 목록이 실제 조립보다 넓으면 함수별 IAM(SR2)과 어긋나므로, 도메인 핸들러 4개는 정확히 같아야 한다.
+  test.each([
+    ['services/course-catalog/handler.js', ['CourseStore', 'GpxStore']],
+    [
+      'services/user-activity/handler.js',
+      ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
+    ],
+    [
+      'services/identity/handler.js',
+      ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore', 'PasswordCredentialStore'],
+    ],
+    ['services/safety-info/handler.js', []],
+  ])('%s 허용 목록은 실제로 직접 조립하는 Layer 포트와 같다', (file, expected) => {
+    const ctx = makeContext();
+    const assembled = ctx
+      .scan(file)
+      .specs.map((spec) => ctx.resolve(file, spec))
+      .filter((dep) => dep.startsWith('layers/data-access/nodejs/adapters/'))
+      .map((dep) => path.basename(dep, '.js').replace(/^(Dynamo|InMemory|S3)/, ''));
+    expect(assembled.sort()).toEqual([...expected].sort());
+    // safety-info 핸들러는 providers.js를 거쳐 SafetyCache를 조립한다.
+    const allowed = file.includes('safety-info') ? [] : ASSEMBLY[file].ports;
+    expect([...allowed].sort()).toEqual([...expected].sort());
+  });
+
   test('검사 범위에 services 4개와 src/functions 조립 지점이 들어 있다', () => {
     const files = scopeFiles();
     for (const svc of ['course-catalog', 'user-activity', 'identity', 'safety-info'])
@@ -209,16 +234,59 @@ const VIOLATIONS = [
     '조립 가능 목록 밖 어댑터: DynamoWalkLog (WalkLog)',
   ],
   [
-    'Identity 도메인 핸들러가 아직 쓰지 않는 토큰 저장소 조립',
-    {
-      'services/identity/handler.js': handlerWith('DynamoUserProfileStore', 'DynamoAuthTokenStore'),
-    },
+    'Identity 핸들러가 코스 저장소 조립',
+    { 'services/identity/handler.js': handlerWith('DynamoUserProfileStore', 'DynamoCourseStore') },
+    '조립 가능 목록 밖 어댑터: DynamoCourseStore (CourseStore)',
+  ],
+  [
+    'Identity 핸들러가 위치 저장소 조립',
+    { 'services/identity/handler.js': handlerWith('DynamoUserLocationStore') },
+    '조립 가능 목록 밖 어댑터: DynamoUserLocationStore (UserLocationStore)',
+  ],
+  [
+    'user-activity 핸들러가 프로필 저장소 조립',
+    { 'services/user-activity/handler.js': handlerWith('DynamoWalkLog', 'DynamoUserProfileStore') },
+    '조립 가능 목록 밖 어댑터: DynamoUserProfileStore (UserProfileStore)',
+  ],
+  [
+    'user-activity 핸들러가 토큰 저장소 조립',
+    { 'services/user-activity/handler.js': handlerWith('DynamoAuthTokenStore') },
     '조립 가능 목록 밖 어댑터: DynamoAuthTokenStore (AuthTokenStore)',
   ],
   [
-    'user-activity 핸들러가 걷기 기록 외 저장소 조립',
-    { 'services/user-activity/handler.js': handlerWith('DynamoWalkLog', 'DynamoUserCourseStore') },
+    'user-activity 핸들러가 비밀번호 저장소 조립',
+    { 'services/user-activity/handler.js': handlerWith('DynamoPasswordCredentialStore') },
+    '조립 가능 목록 밖 어댑터: DynamoPasswordCredentialStore (PasswordCredentialStore)',
+  ],
+  [
+    'user-activity 핸들러가 identity의 Cognito 어댑터 import',
+    {
+      'services/user-activity/handler.js':
+        "require('../identity/adapters/cognito/CognitoIdentityProvider');",
+    },
+    '다른 서비스(identity)의 어댑터 import',
+  ],
+  [
+    'course-catalog 핸들러가 UserCourseStore 조립 (최근 본 코스 기록은 #55 범위)',
+    {
+      'services/course-catalog/handler.js': handlerWith(
+        'DynamoCourseStore',
+        'DynamoUserCourseStore',
+      ),
+    },
     '조립 가능 목록 밖 어댑터: DynamoUserCourseStore (UserCourseStore)',
+  ],
+  [
+    'course-catalog 핸들러가 걷기 기록 저장소 조립',
+    { 'services/course-catalog/handler.js': handlerWith('DynamoWalkLog') },
+    '조립 가능 목록 밖 어댑터: DynamoWalkLog (WalkLog)',
+  ],
+  [
+    'Identity 핸들러가 UserCourseStore 쓰기 메서드 호출',
+    {
+      'services/identity/handler.js': `${handlerWith('DynamoUserCourseStore')}\nconst userCourseStore = new A0.DynamoUserCourseStore({}); userCourseStore.recordRecent({});`,
+    },
+    'Identity는 UserCourseStore.recordRecent를 쓰지 않는다',
   ],
   [
     '기존 Auth 핸들러가 비밀번호 저장소 조립 (비밀번호 변경은 User 핸들러)',
@@ -328,6 +396,35 @@ describe('위반 사례는 검사에 걸린다', () => {
 });
 
 const ALLOWED = [
+  [
+    'Identity 핸들러가 프로필·UserCourseStore·토큰·비밀번호 저장소와 Cognito IdentityProvider 조립',
+    {
+      'services/identity/handler.js': `${handlerWith(
+        'DynamoUserProfileStore',
+        'DynamoUserCourseStore',
+        'DynamoAuthTokenStore',
+        'DynamoPasswordCredentialStore',
+      )}\nrequire('./adapters/cognito/CognitoIdentityProvider');`,
+    },
+  ],
+  [
+    'user-activity 핸들러가 코스·개인 코스·걷기 기록·위치 저장소 조립',
+    {
+      'services/user-activity/handler.js': handlerWith(
+        'DynamoCourseStore',
+        'DynamoUserCourseStore',
+        'DynamoWalkLog',
+        'DynamoUserLocationStore',
+      ),
+    },
+  ],
+  [
+    'course-catalog 핸들러가 CourseStore와 S3 GpxStore 조립',
+    {
+      'services/course-catalog/handler.js':
+        "require('data-access/adapters/dynamo/DynamoCourseStore'); require('data-access/adapters/s3/S3GpxStore');",
+    },
+  ],
   [
     'Identity 핸들러가 프로필과 UserCourseStore(getCounts)를 조립',
     {

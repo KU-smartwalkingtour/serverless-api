@@ -1,4 +1,6 @@
-/** #116 · P1 2절, PORT_CONTRACTS 2절. 배포 없이 Route와 포트의 권한 경계를 확인한다. */
+/**
+ * #116 · P1 2절, PORT_CONTRACTS 2절, #52(D1). 배포 없이 Route와 도메인 Lambda의 권한 경계를 확인한다.
+ */
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
@@ -6,78 +8,219 @@ const { loadSstConfig } = require('../helpers/load-sst-config');
 
 const layerDir = path.resolve(__dirname, '../../layers/data-access/nodejs');
 
-const targets = {
-  'GET /courses/home': ['CourseCatalogFunction', 'course-catalog'],
-  'GET /user/stats': ['UserActivityFunction', 'user-activity'],
-  'GET /user/profile': ['IdentityFunction', 'identity'],
-  'GET /weather': ['SafetyInfoFunction', 'safety-info'],
+/** #52(D1): 업무 Route 27개 → 도메인 Lambda 4개. 상태·문서 3개는 인라인 Lambda로 남는다. */
+const DOMAIN_ROUTES = {
+  CourseCatalogFunction: [
+    'GET /courses/home',
+    'GET /courses/course',
+    'GET /courses/{courseId}',
+    'GET /courses/{courseId}/coordinates',
+  ],
+  UserActivityFunction: [
+    'PUT /user/coordinates',
+    'GET /user/stats',
+    'POST /user/stats/walk',
+    'GET /user/courses/saved-courses',
+    'PUT /user/courses/saved-courses/{courseId}',
+    'DELETE /user/courses/saved-courses/{courseId}',
+    'GET /user/courses/recent-courses',
+    'PUT /user/courses/recent-courses/{courseId}',
+    'DELETE /user/courses/recent-courses/{courseId}',
+  ],
+  IdentityFunction: [
+    'POST /auth/register',
+    'POST /auth/login',
+    'POST /auth/refresh-token',
+    'POST /auth/forgot-password/send',
+    'POST /auth/forgot-password/verify',
+    'POST /auth/logout',
+    'GET /user/profile',
+    'PATCH /user/settings',
+    'PATCH /user/password',
+    'DELETE /user/withdraw',
+  ],
+  SafetyInfoFunction: [
+    'GET /weather',
+    'GET /weather/summary',
+    'GET /weather/airquality',
+    'GET /medical/search',
+  ],
 };
+const SERVICE = {
+  CourseCatalogFunction: 'course-catalog',
+  UserActivityFunction: 'user-activity',
+  IdentityFunction: 'identity',
+  SafetyInfoFunction: 'safety-info',
+};
+/** JWT 인가자가 없는 업무 Route(기존과 같다). */
+const PUBLIC_ROUTES = [
+  'POST /auth/register',
+  'POST /auth/login',
+  'POST /auth/refresh-token',
+  'POST /auth/forgot-password/send',
+  'POST /auth/forgot-password/verify',
+];
+const INLINE = {
+  'GET /health': 'src/functions/health/index.handler',
+  'GET /api-docs': 'src/functions/docs/index.handler',
+  'GET /api-docs/json': 'src/functions/docs/json.handler',
+};
+/** Route는 모두 떠났지만 함수 정의는 #53에서 지운다. */
+const LEGACY_FUNCTIONS = [
+  'AuthFunction',
+  'CoursesFunction',
+  'UserFunction',
+  'WeatherFunction',
+  'MedicalFunction',
+];
 
 describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
   let config;
   beforeAll(async () => {
-    config = await loadSstConfig({ stage, env: { KMA_API_KEY: 'fixture' } });
+    config = await loadSstConfig({
+      stage,
+      env: { KMA_API_KEY: 'fixture', NMC_HOSPITAL_KEY: 'nmc-fixture' },
+    });
   });
 
-  test('대표 경로 네 개는 기존 JWT 인가자를 사용한다', () => {
-    for (const [routeKey, [functionName, service]] of Object.entries(targets)) {
-      expect(config.routes.find((route) => route.routeKey === routeKey)).toMatchObject({
-        functionName,
-        handler: 'services/' + service + '/handler.handler',
-        authorizer: 'authorizer-id',
-      });
+  test('업무 Route 27개는 도메인 Lambda 4개로 가고 JWT 인가 여부는 기존과 같다', () => {
+    const business = config.routes.filter(({ routeKey }) => !INLINE[routeKey]);
+    expect(business).toHaveLength(27);
+    const expected = Object.entries(DOMAIN_ROUTES).flatMap(([functionName, keys]) =>
+      keys.map((routeKey) => {
+        const isPublic = PUBLIC_ROUTES.includes(routeKey);
+        return {
+          routeKey,
+          functionName,
+          handler: 'services/' + SERVICE[functionName] + '/handler.handler',
+          authorizer: isPublic ? undefined : 'authorizer-id',
+          auth: !isPublic,
+        };
+      }),
+    );
+    const byKey = (a, b) => a.routeKey.localeCompare(b.routeKey);
+    expect([...business].sort(byKey)).toEqual(expected.sort(byKey));
+    for (const functionName of Object.keys(DOMAIN_ROUTES)) {
       expect(config.functions[functionName]).toMatchObject({
         memory: '256 MB',
-        timeout: service === 'safety-info' ? '15 seconds' : '10 seconds',
+        timeout: functionName === 'SafetyInfoFunction' ? '15 seconds' : '10 seconds',
       });
     }
   });
 
-  test('나머지 26개 경로는 기존 함수와 직접 연결된 핸들러를 유지한다', () => {
-    const others = config.routes.filter(({ routeKey }) => !targets[routeKey]);
-    expect(others).toHaveLength(26);
-    const legacy = {
-      auth: 'AuthFunction',
-      courses: 'CoursesFunction',
-      user: 'UserFunction',
-      weather: 'WeatherFunction',
-      medical: 'MedicalFunction',
-      health: 'src/functions/health/index.handler',
-      'api-docs': 'src/functions/docs/index.handler',
-      'api-docs/json': 'src/functions/docs/json.handler',
-    };
-    for (const { routeKey, functionName, handler } of others) {
-      const path = routeKey.split(' /')[1];
-      expect(functionName || handler).toBe(legacy[path] || legacy[path.split('/')[0]]);
+  test('기존 5개 Lambda에는 Route가 남지 않는다 (함수 정의 삭제는 #53)', () => {
+    const targets = new Set(config.routes.map(({ functionName }) => functionName));
+    for (const name of LEGACY_FUNCTIONS) {
+      expect(config.functions[name]).toBeDefined();
+      expect(targets.has(name)).toBe(false);
     }
   });
 
-  test('각 포트에 필요한 테이블·작업과 환경 변수만 선언한다', () => {
-    const { functions, outputs, tables } = config;
-    const { courseData, user, userCourse } = outputs.tables;
+  test('상태·문서 3개 Route는 인증 없는 인라인 Lambda로 남는다', () => {
+    const inline = config.routes.filter(({ routeKey }) => INLINE[routeKey]);
+    expect(
+      inline.map(({ routeKey, functionName, handler, auth }) => ({
+        routeKey,
+        functionName,
+        handler,
+        auth,
+      })),
+    ).toEqual(
+      Object.entries(INLINE).map(([routeKey, handler]) => ({
+        routeKey,
+        functionName: null,
+        handler,
+        auth: false,
+      })),
+    );
+  });
+
+  test('각 함수는 조립하는 포트가 실제로 쓰는 테이블·작업과 환경 변수만 선언한다', () => {
+    const { functions, outputs, tables, buckets } = config;
+    const { courseData, user, userCourse, authData } = outputs.tables;
     const cache = tables.SafetyCacheTable;
-    const grant = (name, ...actions) => ({
-      resources: ['arn:aws:dynamodb:ap-northeast-2:*:table/' + name],
-      actions: actions.map((a) => 'dynamodb:' + a),
+    const table = (name) => 'arn:aws:dynamodb:ap-northeast-2:*:table/' + name;
+    const grant = (resources, ...actions) => ({
+      actions: actions.map((a) => (a.includes(':') ? a : 'dynamodb:' + a)),
+      resources: [].concat(resources),
     });
     const check = (fn, environment, permissions) => {
       expect(fn.environment).toStrictEqual(environment);
       expect(fn.permissions).toEqual(permissions);
     };
-    check(functions.CourseCatalogFunction, { COURSE_DATA_TABLE_NAME: courseData }, [
-      grant(courseData, 'Scan'),
-    ]);
-    check(functions.UserActivityFunction, { USER_TABLE_NAME: user }, [grant(user, 'GetItem')]);
+    const gpx =
+      stage === 'production'
+        ? { name: 'ku-swt-production-gpx', arn: 'arn:aws:s3:::ku-swt-production-gpx' }
+        : buckets.GpxBucket;
+
+    check(
+      functions.CourseCatalogFunction,
+      { COURSE_DATA_TABLE_NAME: courseData, GPX_BUCKET_NAME: gpx.name },
+      [grant(table(courseData), 'GetItem', 'Scan'), grant(gpx.arn + '/*', 's3:GetObject')],
+    );
+    check(
+      functions.UserActivityFunction,
+      {
+        COURSE_DATA_TABLE_NAME: courseData,
+        USER_COURSE_TABLE_NAME: userCourse,
+        USER_TABLE_NAME: user,
+      },
+      [
+        grant(table(courseData), 'GetItem', 'BatchGetItem'),
+        grant(table(userCourse), 'GetItem', 'PutItem', 'UpdateItem', 'DeleteItem'),
+        grant(
+          [
+            table(userCourse) + '/index/usercourse_saved_at_index',
+            table(userCourse) + '/index/usercourse_updated_at_index',
+          ],
+          'Query',
+        ),
+        grant(table(user), 'GetItem', 'UpdateItem'),
+      ],
+    );
     check(
       functions.IdentityFunction,
-      { USER_TABLE_NAME: user, USER_COURSE_TABLE_NAME: userCourse },
-      [grant(user, 'GetItem'), grant(userCourse, 'Query')],
+      {
+        USER_TABLE_NAME: user,
+        USER_COURSE_TABLE_NAME: userCourse,
+        AUTH_DATA_TABLE_NAME: authData,
+        COGNITO_USER_POOL_ID: 'user-pool-id',
+        COGNITO_CLIENT_ID: 'user-pool-client-id',
+      },
+      [
+        grant(table(user), 'GetItem', 'PutItem', 'UpdateItem'),
+        grant(table(user) + '/index/EmailIndex', 'Query'),
+        grant(table(userCourse), 'Query'),
+        grant(table(authData), 'GetItem', 'Query', 'UpdateItem'),
+        grant(
+          'arn:aws:cognito-idp:ap-northeast-2:000000000000:userpool/user-pool-id',
+          'cognito-idp:AdminConfirmSignUp',
+          'cognito-idp:AdminUpdateUserAttributes',
+        ),
+      ],
     );
     check(
       functions.SafetyInfoFunction,
-      { KMA_API_KEY: 'fixture', SAFETY_CACHE_TABLE_NAME: cache.name },
-      [grant(cache.name, 'GetItem', 'PutItem')],
+      {
+        KMA_API_KEY: 'fixture',
+        NMC_HOSPITAL_ENDPOINT: 'http://apis.data.go.kr/B551182/hospInfoServicev2',
+        NMC_HOSPITAL_KEY: 'nmc-fixture',
+        SAFETY_CACHE_TABLE_NAME: cache.name,
+      },
+      [grant(table(cache.name), 'GetItem', 'PutItem')],
     );
+  });
+
+  test('도메인 Lambda 권한에는 와일드카드 작업·리소스가 없다', () => {
+    for (const name of Object.keys(DOMAIN_ROUTES)) {
+      for (const { actions, resources } of config.functions[name].permissions) {
+        for (const action of actions) expect(action).not.toContain('*');
+        for (const resource of resources) {
+          expect(resource).not.toBe('*');
+          expect(resource).not.toMatch(/\/index\/\*$/);
+        }
+      }
+    }
   });
 
   test('단일 Layer의 패키지 경로와 아홉 함수의 Layer·external 연결 (#43)', () => {
@@ -91,16 +234,9 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       },
     });
     expect(config.layerOptions.DataAccessLayer).toEqual({ retainOnDelete: true });
-    const consumers = [
-      ...Object.values(targets).map(([name]) => name),
-      'WeatherFunction',
-      'MedicalFunction',
-      'AuthFunction',
-      'CoursesFunction',
-      'UserFunction',
-    ];
+    const consumers = [...Object.keys(DOMAIN_ROUTES), ...LEGACY_FUNCTIONS];
     expect(Object.keys(config.functions).sort()).toEqual([...consumers].sort());
-    // 저장소 고정표 기준: 기존 6개는 keep, Auth·Courses·User는 첫 연결을 위해 published다(값은 발행본 ARN으로 같다).
+    // 저장소 고정표 기준: Weather·Medical·SafetyInfo는 keep, 나머지는 published다(값은 발행본 ARN으로 같다).
     for (const fn of Object.values(config.functions)) {
       expect(fn.layers).toEqual(['layer:DataAccessLayer']);
       expect(fn.nodejs).toEqual({ format: 'cjs', esbuild: { external: ['data-access'] } });
@@ -136,11 +272,10 @@ test('esbuild는 data-access 하위 모듈도 함수 번들에서 제외한다',
     const layerImports = Object.values(metafile.outputs)[0].imports.filter(({ path }) =>
       /^data-access(\/|$)/.test(path),
     );
-    // Auth·Courses·User는 #43에서 Layer만 연결하고, 실제 import는 #48·#49에서 생긴다.
     for (const imported of layerImports) expect(imported.external).toBe(true);
     if (layerImports.length > 0) bundlesWithLayerImport += 1;
   }
-  // 이미 Layer를 import하는 함수(베이스라인 네 개 이상)로 external 설정이 실제로 동작하는지 확인한다.
+  // 이미 Layer를 import하는 함수(도메인 Lambda 네 개 이상)로 external 설정이 실제로 동작하는지 확인한다.
   expect(bundlesWithLayerImport).toBeGreaterThanOrEqual(4);
 });
 

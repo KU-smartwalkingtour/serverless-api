@@ -1,13 +1,12 @@
 /**
- * #40 응답 스냅샷: 인증·계정 (Auth Lambda 6개 Route, User Lambda 중 4개 Route)과
- * User Lambda 13개 Route의 401(인증 정보 없음) 응답.
+ * #40 응답 스냅샷: 인증·계정 (Identity 도메인 Lambda 10개 Route. #52 이전 Auth Lambda 6개, User Lambda 중 4개)과
+ * /user 아래 13개 Route(Identity 4개, UserActivity 9개)의 401(인증 정보 없음) 응답.
  * describe 이름은 sst.config.ts의 routeKey와 같아야 한다(route-coverage.test.js가 확인).
  *
  * 401 참고: 실제 배포에서는 JWT Authorizer가 붙은 Route에 토큰이 없으면 API Gateway가 Lambda를 부르기 전에
  * 401을 돌려준다. 여기서 기록하는 401은 authorizer 정보 없이 Lambda가 호출됐을 때의 Lambda 응답이다.
  */
 const { USER_ID, awsError, invoke, useFixedClock } = require('../helpers/api-harness');
-const { handler: getProfileHandler } = require('../../services/identity/handler');
 
 const { mockClient } = require('aws-sdk-client-mock');
 const {
@@ -28,8 +27,8 @@ const {
   ConfirmForgotPasswordCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 
-const auth = require('../../src/functions/auth');
-const user = require('../../src/functions/user');
+const identity = require('../../services/identity/handler');
+const userActivity = require('../../services/user-activity/handler');
 const { TABLES } = require('../../src/config/dynamodb');
 const {
   USER_EMAIL,
@@ -66,7 +65,7 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Auth Lambda
+// Identity Lambda: 인증 (#52 이전 Auth Lambda)
 // ---------------------------------------------------------------------------
 
 describe('POST /auth/register', () => {
@@ -78,7 +77,7 @@ describe('POST /auth/register', () => {
     cognitoMock.on(AdminUpdateUserAttributesCommand).resolves({});
     ddbMock.on(PutCommand, { TableName: TABLES.USER }).resolves({});
     expect(
-      await invoke(auth.handler, route, {
+      await invoke(identity.handler, route, {
         userId: null,
         body: { email: USER_EMAIL, password: 'password-1234', nickname: '산책러' },
       }),
@@ -88,7 +87,7 @@ describe('POST /auth/register', () => {
   // 현재 동작 기록: zod 4에서 error.errors가 없어 details.errors가 빠진 빈 객체로 나간다.
   test('400 입력 검증 실패', async () => {
     expect(
-      await invoke(auth.handler, route, {
+      await invoke(identity.handler, route, {
         userId: null,
         body: { email: 'not-an-email', password: 'short' },
       }),
@@ -105,12 +104,12 @@ describe('POST /auth/login', () => {
     ddbMock
       .on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' })
       .resolves({ Items: [userInfoItem(COGNITO_SUB)] });
-    expect(await invoke(auth.handler, route, { userId: null, body })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
   });
 
   test('400 입력 검증 실패', async () => {
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { email: USER_EMAIL } }),
+      await invoke(identity.handler, route, { userId: null, body: { email: USER_EMAIL } }),
     ).toMatchSnapshot();
   });
 
@@ -118,13 +117,13 @@ describe('POST /auth/login', () => {
     cognitoMock
       .on(InitiateAuthCommand)
       .rejects(awsError('NotAuthorizedException', 'Incorrect username or password.'));
-    expect(await invoke(auth.handler, route, { userId: null, body })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
   });
 
   // 현재 동작 기록: JSON.parse 실패가 ServerError가 아니어서 400 대신 500이 된다.
   test('400 의도, 현재 500: 본문이 JSON이 아님', async () => {
     expect(
-      await invoke(auth.handler, route, { userId: null, body: '{"email":' }),
+      await invoke(identity.handler, route, { userId: null, body: '{"email":' }),
     ).toMatchSnapshot();
   });
 });
@@ -136,12 +135,12 @@ describe('POST /auth/refresh-token', () => {
     const { RefreshToken, ...rest } = authenticationResult();
     cognitoMock.on(InitiateAuthCommand).resolves({ AuthenticationResult: rest });
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { refreshToken: RefreshToken } }),
+      await invoke(identity.handler, route, { userId: null, body: { refreshToken: RefreshToken } }),
     ).toMatchSnapshot();
   });
 
   test('400 입력 검증 실패', async () => {
-    expect(await invoke(auth.handler, route, { userId: null, body: {} })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null, body: {} })).toMatchSnapshot();
   });
 });
 
@@ -151,13 +150,13 @@ describe('POST /auth/forgot-password/send', () => {
   test('200 정상', async () => {
     cognitoMock.on(ForgotPasswordCommand).resolves({});
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { email: USER_EMAIL } }),
+      await invoke(identity.handler, route, { userId: null, body: { email: USER_EMAIL } }),
     ).toMatchSnapshot();
   });
 
   test('400 입력 검증 실패', async () => {
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { email: 'not-an-email' } }),
+      await invoke(identity.handler, route, { userId: null, body: { email: 'not-an-email' } }),
     ).toMatchSnapshot();
   });
 
@@ -166,7 +165,7 @@ describe('POST /auth/forgot-password/send', () => {
       .on(ForgotPasswordCommand)
       .rejects(awsError('UserNotFoundException', 'Username/client id combination not found.'));
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { email: USER_EMAIL } }),
+      await invoke(identity.handler, route, { userId: null, body: { email: USER_EMAIL } }),
     ).toMatchSnapshot();
   });
 });
@@ -177,12 +176,12 @@ describe('POST /auth/forgot-password/verify', () => {
 
   test('200 정상', async () => {
     cognitoMock.on(ConfirmForgotPasswordCommand).resolves({});
-    expect(await invoke(auth.handler, route, { userId: null, body })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
   });
 
   test('400 입력 검증 실패', async () => {
     expect(
-      await invoke(auth.handler, route, { userId: null, body: { email: USER_EMAIL } }),
+      await invoke(identity.handler, route, { userId: null, body: { email: USER_EMAIL } }),
     ).toMatchSnapshot();
   });
 
@@ -190,7 +189,7 @@ describe('POST /auth/forgot-password/verify', () => {
     cognitoMock
       .on(ConfirmForgotPasswordCommand)
       .rejects(awsError('CodeMismatchException', 'Invalid verification code provided.'));
-    expect(await invoke(auth.handler, route, { userId: null, body })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
   });
 });
 
@@ -200,23 +199,23 @@ describe('POST /auth/logout', () => {
   test('200 정상', async () => {
     cognitoMock.on(GlobalSignOutCommand, { AccessToken: 'test-access-token' }).resolves({});
     expect(
-      await invoke(auth.handler, route, { headers: { authorization: 'Bearer test-access-token' } }),
+      await invoke(identity.handler, route, { headers: { authorization: 'Bearer test-access-token' } }),
     ).toMatchSnapshot();
   });
 
   test('401 Authorization 헤더 없음', async () => {
-    expect(await invoke(auth.handler, route)).toMatchSnapshot();
+    expect(await invoke(identity.handler, route)).toMatchSnapshot();
   });
 });
 
 describe('Auth 핸들러 공통', () => {
   test('404 핸들러에 없는 routeKey', async () => {
-    expect(await invoke(auth.handler, 'POST /auth/unknown', { userId: null })).toMatchSnapshot();
+    expect(await invoke(identity.handler, 'POST /auth/unknown', { userId: null })).toMatchSnapshot();
   });
 });
 
 // ---------------------------------------------------------------------------
-// User Lambda: 계정
+// Identity Lambda: 계정 (#52 이전 User Lambda)
 // ---------------------------------------------------------------------------
 
 describe('GET /user/profile', () => {
@@ -236,16 +235,16 @@ describe('GET /user/profile', () => {
         ExpressionAttributeValues: { ':sk': 'RECENT#' },
       })
       .resolves({ Count: 5 });
-    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
+    expect(await invoke(identity.handler, route)).toMatchSnapshot();
   });
 
   test('404 사용자 없음', async () => {
     ddbMock.on(GetCommand, userKey('USER_INFO_ITEM')).resolves({});
-    expect(await invoke(getProfileHandler, route)).toMatchSnapshot();
+    expect(await invoke(identity.handler, route)).toMatchSnapshot();
   });
 
   test('401 인증 정보 없음', async () => {
-    expect(await invoke(getProfileHandler, route, { userId: null })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { userId: null })).toMatchSnapshot();
   });
 });
 
@@ -263,14 +262,14 @@ describe('PATCH /user/settings', () => {
       },
     });
     expect(
-      await invoke(user.handler, route, {
+      await invoke(identity.handler, route, {
         body: { nickname: '새닉네임', language: 'en', is_dark_mode_enabled: true },
       }),
     ).toMatchSnapshot();
   });
 
   test('400 바꿀 필드 없음', async () => {
-    expect(await invoke(user.handler, route, { body: {} })).toMatchSnapshot();
+    expect(await invoke(identity.handler, route, { body: {} })).toMatchSnapshot();
   });
 });
 
@@ -289,7 +288,7 @@ describe('PATCH /user/password', () => {
 
   test('200 정상', async () => {
     expect(
-      await invoke(user.handler, route, {
+      await invoke(identity.handler, route, {
         body: { currentPassword: CURRENT_PASSWORD, newPassword: 'new-password-1234' },
       }),
     ).toMatchSnapshot();
@@ -297,13 +296,13 @@ describe('PATCH /user/password', () => {
 
   test('400 필드 누락', async () => {
     expect(
-      await invoke(user.handler, route, { body: { currentPassword: CURRENT_PASSWORD } }),
+      await invoke(identity.handler, route, { body: { currentPassword: CURRENT_PASSWORD } }),
     ).toMatchSnapshot();
   });
 
   test('401 현재 비밀번호 불일치', async () => {
     expect(
-      await invoke(user.handler, route, {
+      await invoke(identity.handler, route, {
         body: { currentPassword: 'wrong-password', newPassword: 'new-password-1234' },
       }),
     ).toMatchSnapshot();
@@ -322,27 +321,26 @@ describe('DELETE /user/withdraw', () => {
       .on(QueryCommand, { TableName: TABLES.AUTH_DATA })
       .resolves({ Items: [{ user_id: USER_ID, sort_key: 'TOKEN#test-token-1' }] });
     ddbMock.on(UpdateCommand, { TableName: TABLES.AUTH_DATA }).resolves({});
-    expect(await invoke(user.handler, route)).toMatchSnapshot();
+    expect(await invoke(identity.handler, route)).toMatchSnapshot();
   });
 });
 
 describe('User 핸들러 공통', () => {
   test('404 핸들러에 없는 routeKey', async () => {
-    expect(await invoke(user.handler, 'GET /user/unknown')).toMatchSnapshot();
+    expect(await invoke(identity.handler, 'GET /user/unknown')).toMatchSnapshot();
   });
 
   // GET /user/profile 401과 같은 응답을 /user 아래 모든 Route가 돌려주는지 확인한다.
   test('401 인증 정보 없음: User Lambda 13개 Route 모두 같은 응답', async () => {
     const { routes } = await loadSstConfig();
     const handlers = {
-      UserFunction: user.handler,
-      IdentityFunction: getProfileHandler,
-      UserActivityFunction: require('../../services/user-activity/handler').handler,
+      IdentityFunction: identity.handler,
+      UserActivityFunction: userActivity.handler,
     };
     const userRoutes = routes.filter((r) => r.routeKey.includes(' /user/'));
     expect(userRoutes).toHaveLength(13);
 
-    const expected = await invoke(getProfileHandler, 'GET /user/profile', { userId: null });
+    const expected = await invoke(identity.handler, 'GET /user/profile', { userId: null });
     for (const { routeKey, functionName } of userRoutes) {
       const res = await invoke(handlers[functionName], routeKey, {
         userId: null,

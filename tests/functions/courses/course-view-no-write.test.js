@@ -20,7 +20,7 @@ const {
 } = require('@aws-sdk/lib-dynamodb');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 
-const { handler } = require('../../../src/functions/courses');
+const { handler } = require('../../../services/course-catalog/handler');
 const { TABLES } = require('../../../src/config/dynamodb');
 const { COURSE_ID, courseItem, gpxXml } = require('../../fixtures/courses');
 

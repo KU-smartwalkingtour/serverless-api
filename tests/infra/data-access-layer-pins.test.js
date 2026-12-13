@@ -107,10 +107,12 @@ describe('keep 기본값: 이미 연결된 함수는 이전 버전을 유지한�
 
 describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
   // #49: GET /user/stats의 누적값 무결성 검사(DynamoWalkLog.getStats)를 쓰려면 UserActivityFunction도 승격한다.
-  const PROMOTED = ['UserActivityFunction'];
+  // #52(D1): 업무 Route를 받는 CourseCatalog(S3GpxStore·getMany)와 Identity(AuthToken·PasswordCredential 등)도
+  // 베이스라인 이후 추가된 Layer 어댑터를 쓰므로 발행본으로 올린다. SafetyInfo는 SafetyCache만 써서 keep이다.
+  const PROMOTED = ['UserActivityFunction', 'CourseCatalogFunction', 'IdentityFunction'];
   const KEPT = ATTACHED.filter((name) => !PROMOTED.includes(name));
 
-  test('Auth·Courses·User는 첫 연결, UserActivity는 #49 승격으로 명시 published이고, 나머지 5개는 기본값 keep이다', () => {
+  test('Auth·Courses·User는 첫 연결, UserActivity·CourseCatalog·Identity는 승격으로 명시 published이고, 나머지 3개는 기본값 keep이다', () => {
     const { stages } = JSON.parse(fs.readFileSync(PINS_FILE, 'utf8'));
     const published = Object.fromEntries(
       [...NEWLY_ATTACHED, ...PROMOTED].map((n) => [n, 'published']),
@@ -118,7 +120,7 @@ describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
     expect(stages).toEqual({ dev: published, production: published });
   });
 
-  test.each(['dev', 'production'])('%s에 배포하면 나머지 5개는 이전 버전 유지, 4개는 발행본 연결', async (stage) => {
+  test.each(['dev', 'production'])('%s에 배포하면 나머지 3개는 이전 버전 유지, 6개는 발행본 연결', async (stage) => {
     const config = await loadSstConfig({ stage });
     const result = deploy(config, currentState());
     for (const name of KEPT) expect(result[name]).toEqual([OLD]);

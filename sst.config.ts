@@ -419,15 +419,28 @@ export default $config({
     });
 
     // ==========================================================================
-    // 아키텍처 베이스라인 (#116, PORT_CONTRACTS 2절): 대표 경로의 포트별 최소 권한
+    // 도메인 Lambda (#52, D1): 업무 Route 23개를 도메인 4개로 나눈다.
+    // 권한·환경 변수는 각 함수가 조립하는 포트가 실제로 호출하는 것만 준다(SR2).
+    // 기존 5개 함수와 공유 권한은 #53에서 정리한다.
     // ==========================================================================
     const courseCatalogFunction = new sst.aws.Function("CourseCatalogFunction", {
       ...dataAccessConfig("CourseCatalogFunction"),
       handler: "services/course-catalog/handler.handler",
       memory: "256 MB",
       timeout: "10 seconds",
-      environment: { COURSE_DATA_TABLE_NAME: tableNames.courseData },
-      permissions: [{ actions: ["dynamodb:Scan"], resources: [dynamoDbArns.courseDataTable] }],
+      environment: {
+        COURSE_DATA_TABLE_NAME: tableNames.courseData,
+        GPX_BUCKET_NAME: gpxBucketName,
+      },
+      permissions: [
+        // CourseStore: get(GetItem), listAll(Scan)
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:Scan"],
+          resources: [dynamoDbArns.courseDataTable],
+        },
+        // GpxStore: getCoordinates(GetObject)
+        { actions: ["s3:GetObject"], resources: [$interpolate`${gpxBucketArn}/*`] },
+      ],
     });
 
     const userActivityFunction = new sst.aws.Function("UserActivityFunction", {
@@ -435,8 +448,41 @@ export default $config({
       handler: "services/user-activity/handler.handler",
       memory: "256 MB",
       timeout: "10 seconds",
-      environment: { USER_TABLE_NAME: tableNames.user },
-      permissions: [{ actions: ["dynamodb:GetItem"], resources: [dynamoDbArns.userTable] }],
+      environment: {
+        COURSE_DATA_TABLE_NAME: tableNames.courseData,
+        USER_COURSE_TABLE_NAME: tableNames.userCourse,
+        USER_TABLE_NAME: tableNames.user,
+      },
+      permissions: [
+        // CourseStore: get(GetItem), getMany(BatchGetItem)
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:BatchGetItem"],
+          resources: [dynamoDbArns.courseDataTable],
+        },
+        // UserCourseStore: 관심·최근 코스 조건부 쓰기와 삭제
+        {
+          actions: [
+            "dynamodb:GetItem",
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem",
+            "dynamodb:DeleteItem",
+          ],
+          resources: [dynamoDbArns.userCourseTable],
+        },
+        // UserCourseStore: 관심·최근 코스 페이지 조회(GSI 두 개만)
+        {
+          actions: ["dynamodb:Query"],
+          resources: [
+            $interpolate`${dynamoDbArns.userCourseTable}/index/usercourse_saved_at_index`,
+            $interpolate`${dynamoDbArns.userCourseTable}/index/usercourse_updated_at_index`,
+          ],
+        },
+        // WalkLog, UserLocationStore
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+          resources: [dynamoDbArns.userTable],
+        },
+      ],
     });
 
     const identityFunction = new sst.aws.Function("IdentityFunction", {
@@ -447,10 +493,33 @@ export default $config({
       environment: {
         USER_TABLE_NAME: tableNames.user,
         USER_COURSE_TABLE_NAME: tableNames.userCourse,
+        AUTH_DATA_TABLE_NAME: tableNames.authData,
+        COGNITO_USER_POOL_ID: userPool.id,
+        COGNITO_CLIENT_ID: userPoolClient.id,
       },
       permissions: [
-        { actions: ["dynamodb:GetItem"], resources: [dynamoDbArns.userTable] },
+        // UserProfileStore
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+          resources: [dynamoDbArns.userTable],
+        },
+        // UserProfileStore: 이메일로 찾기
+        {
+          actions: ["dynamodb:Query"],
+          resources: [$interpolate`${dynamoDbArns.userTable}/index/EmailIndex`],
+        },
+        // UserCourseStore.getCounts만
         { actions: ["dynamodb:Query"], resources: [dynamoDbArns.userCourseTable] },
+        // AuthTokenStore, PasswordCredentialStore
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+          resources: [dynamoDbArns.authDataTable],
+        },
+        // IdentityProvider: 공개 API(SignUp, InitiateAuth 등) 외에 관리자 API 두 개만
+        {
+          actions: ["cognito-idp:AdminConfirmSignUp", "cognito-idp:AdminUpdateUserAttributes"],
+          resources: [userPool.arn],
+        },
       ],
     });
 
@@ -459,22 +528,27 @@ export default $config({
       handler: "services/safety-info/handler.handler",
       memory: "256 MB",
       timeout: "15 seconds",
-      environment: { KMA_API_KEY: weatherEnv.KMA_API_KEY, ...safetyCacheEnv },
+      environment: {
+        KMA_API_KEY: weatherEnv.KMA_API_KEY,
+        NMC_HOSPITAL_ENDPOINT: medicalEnv.NMC_HOSPITAL_ENDPOINT,
+        NMC_HOSPITAL_KEY: medicalEnv.NMC_HOSPITAL_KEY,
+        ...safetyCacheEnv,
+      },
       permissions: safetyCachePermissions,
     });
 
     // ==========================================================================
     // Auth Routes
     // ==========================================================================
-    api.route("POST /auth/register", authFunction.arn);
-    api.route("POST /auth/login", authFunction.arn);
-    api.route("POST /auth/refresh-token", authFunction.arn);
-    api.route("POST /auth/forgot-password/send", authFunction.arn);
-    api.route("POST /auth/forgot-password/verify", authFunction.arn);
+    api.route("POST /auth/register", identityFunction.arn);
+    api.route("POST /auth/login", identityFunction.arn);
+    api.route("POST /auth/refresh-token", identityFunction.arn);
+    api.route("POST /auth/forgot-password/send", identityFunction.arn);
+    api.route("POST /auth/forgot-password/verify", identityFunction.arn);
 
     api.route(
       "POST /auth/logout",
-      authFunction.arn,
+      identityFunction.arn,
       {
         auth: {
           jwt: {
@@ -501,7 +575,7 @@ export default $config({
 
     api.route(
       "GET /weather/summary",
-      weatherFunction.arn,
+      safetyInfoFunction.arn,
       {
         auth: {
           jwt: {
@@ -513,7 +587,7 @@ export default $config({
 
     api.route(
       "GET /weather/airquality",
-      weatherFunction.arn,
+      safetyInfoFunction.arn,
       {
         auth: {
           jwt: {
@@ -540,7 +614,7 @@ export default $config({
 
     api.route(
       "GET /courses/course",
-      coursesFunction.arn,
+      courseCatalogFunction.arn,
       {
         auth: {
           jwt: {
@@ -552,7 +626,7 @@ export default $config({
 
     api.route(
       "GET /courses/{courseId}",
-      coursesFunction.arn,
+      courseCatalogFunction.arn,
       {
         auth: {
           jwt: {
@@ -564,7 +638,7 @@ export default $config({
 
     api.route(
       "GET /courses/{courseId}/coordinates",
-      coursesFunction.arn,
+      courseCatalogFunction.arn,
       {
         auth: {
           jwt: {
@@ -591,7 +665,7 @@ export default $config({
 
     api.route(
       "PATCH /user/settings",
-      userFunction.arn,
+      identityFunction.arn,
       {
         auth: {
           jwt: {
@@ -603,7 +677,7 @@ export default $config({
 
     api.route(
       "PATCH /user/password",
-      userFunction.arn,
+      identityFunction.arn,
       {
         auth: {
           jwt: {
@@ -615,7 +689,7 @@ export default $config({
 
     api.route(
       "DELETE /user/withdraw",
-      userFunction.arn,
+      identityFunction.arn,
       {
         auth: {
           jwt: {
@@ -630,7 +704,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "PUT /user/coordinates",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -654,7 +728,7 @@ export default $config({
 
     api.route(
       "POST /user/stats/walk",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -669,7 +743,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /user/courses/saved-courses",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -681,7 +755,7 @@ export default $config({
 
     api.route(
       "PUT /user/courses/saved-courses/{courseId}",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -693,7 +767,7 @@ export default $config({
 
     api.route(
       "DELETE /user/courses/saved-courses/{courseId}",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -708,7 +782,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /user/courses/recent-courses",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -720,7 +794,7 @@ export default $config({
 
     api.route(
       "PUT /user/courses/recent-courses/{courseId}",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -732,7 +806,7 @@ export default $config({
 
     api.route(
       "DELETE /user/courses/recent-courses/{courseId}",
-      userFunction.arn,
+      userActivityFunction.arn,
       {
         auth: {
           jwt: {
@@ -747,7 +821,7 @@ export default $config({
     // ==========================================================================
     api.route(
       "GET /medical/search",
-      medicalFunction.arn,
+      safetyInfoFunction.arn,
       {
         auth: {
           jwt: {

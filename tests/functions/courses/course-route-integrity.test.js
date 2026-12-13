@@ -1,12 +1,12 @@
 /**
- * #45 · #48 회귀: 기존 Courses 핸들러의 좌표 조회가 GPX 중간점이 잘못되면 일부 경로(200)를 돌려주지 않고
+ * #45 · #48 · #52 회귀: CourseCatalog 핸들러(#52 이전 Courses 핸들러)의 좌표 조회가 GPX 중간점이 잘못되면 일부 경로(200)를 돌려주지 않고
  * 500으로 실패하는지 확인한다. 파일 부재(404)와도 구분한다. AWS SDK는 aws-sdk-client-mock으로 바꾼다.
  */
 const { Readable } = require('stream');
 const { mockClient } = require('aws-sdk-client-mock');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { invoke } = require('../../helpers/api-harness');
-const { handler } = require('../../../src/functions/courses');
+const { handler } = require('../../../services/course-catalog/handler');
 const { COURSE_ID, gpxXml } = require('../../fixtures/courses');
 
 const s3Mock = mockClient(S3Client);

@@ -179,7 +179,8 @@ describe('런타임 리소스 이름', () => {
     expect(() => config.TABLE_NAME).toThrow('COURSE_DATA_TABLE_NAME environment variable must be configured');
   });
 
-  // #48: 기존 course-gpx.js의 S3 직접 접근을 지우고, 실제 Courses 핸들러가 조립한 S3GpxStore로 검사한다.
+  // #48: 기존 course-gpx.js의 S3 직접 접근을 지우고, 실제 핸들러가 조립한 S3GpxStore로 검사한다.
+  // #52(D1): 좌표 Route는 CourseCatalog 도메인 Lambda가 처리한다.
   const coordinatesEvent = {
     routeKey: 'GET /courses/{courseId}/coordinates',
     pathParameters: { courseId: 'test-course' },
@@ -187,13 +188,13 @@ describe('런타임 리소스 이름', () => {
   // 트랙 구간은 점이 두 개 이상이어야 좌표로 읽힌다.
   const tinyGpx =
     '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="37.5" lon="127.0"/><trkpt lat="37.6" lon="127.1"/></trkseg></trk></gpx>';
-  const coursesHandler = () => require('../../src/functions/courses').handler;
+  const coursesHandler = () => require('../../services/course-catalog/handler').handler;
 
   test.each([
     [{ GPX_BUCKET_NAME: '  ku-swt-dev-gpxbucket  ', AWS_LAMBDA_FUNCTION_NAME: 'test-function' }, 'ku-swt-dev-gpxbucket'],
     [{ GPX_BUCKET_NAME: 'ku-swt-dev-gpxbucket' }, 'ku-swt-dev-gpxbucket'],
     [{}, 'local-gpx-bucket'],
-  ])('Courses 좌표 조회는 GetObject에 설정된 버킷이나 로컬 기본값을 사용한다 (%j)', async (env, bucket) => {
+  ])('CourseCatalog 좌표 조회는 GetObject에 설정된 버킷이나 로컬 기본값을 사용한다 (%j)', async (env, bucket) => {
     Object.assign(process.env, env);
     s3Mock.on(GetObjectCommand).resolves({ Body: Readable.from([Buffer.from(tinyGpx)]) });
     const res = await coursesHandler()(coordinatesEvent);
@@ -218,7 +219,7 @@ describe('런타임 리소스 이름', () => {
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(res.body).error.code).toBe('UNEXPECTED_ERROR');
     expect(logError).toHaveBeenCalledWith(
-      'Courses handler error',
+      'CourseCatalog handler error',
       expect.objectContaining({ error: 'GPX_BUCKET_NAME environment variable must be configured' }),
     );
     expect(s3Mock.calls()).toHaveLength(0);
