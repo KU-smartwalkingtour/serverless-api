@@ -35,7 +35,6 @@ const PORT_RESOURCES = {
   UserLocationStore: { table: 'user' },
   UserProfileStore: { table: 'user', indexes: ['EmailIndex'] },
   AuthTokenStore: { table: 'authData' },
-  PasswordCredentialStore: { table: 'authData' },
   SafetyCache: { table: 'safetyCache' },
   GpxStore: { bucket: true },
   IdentityProvider: { userPool: true },

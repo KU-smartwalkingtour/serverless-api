@@ -366,12 +366,12 @@ export default $config({
           actions: ["dynamodb:Query", "dynamodb:BatchWriteItem"],
           resources: [dynamoDbArns.userCourseTable],
         },
-        // AuthTokenStore, PasswordCredentialStore
+        // AuthTokenStore(탈퇴의 레거시 토큰 폐기). #60: 비밀번호 행(PASSWORD_ITEM) 읽기가 없어져 GetItem을 뺐다.
         {
-          actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+          actions: ["dynamodb:Query", "dynamodb:UpdateItem"],
           resources: [dynamoDbArns.authDataTable],
         },
-        // IdentityProvider: 공개 API(SignUp, InitiateAuth 등) 외에 실제로 쓰는 관리자 API만
+        // IdentityProvider: 공개 API(SignUp, InitiateAuth, ChangePassword 등) 외에 실제로 쓰는 관리자 API만
         // (#59: 탈퇴 3단계 계정 차단의 AdminDisableUser, AdminUserGlobalSignOut)
         {
           actions: [

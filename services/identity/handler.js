@@ -7,9 +7,6 @@ const { CognitoIdentityProviderClient } = require('@aws-sdk/client-cognito-ident
 const { DynamoUserProfileStore } = require('data-access/adapters/dynamo/DynamoUserProfileStore');
 const { DynamoUserCourseStore } = require('data-access/adapters/dynamo/DynamoUserCourseStore');
 const { DynamoAuthTokenStore } = require('data-access/adapters/dynamo/DynamoAuthTokenStore');
-const {
-  DynamoPasswordCredentialStore,
-} = require('data-access/adapters/dynamo/DynamoPasswordCredentialStore');
 const { CognitoIdentityProvider } = require('./adapters/cognito/CognitoIdentityProvider');
 const { logger } = require('../../src/utils/logger');
 const { success, error } = require('../../src/utils/response');
@@ -40,15 +37,13 @@ const stores = {
   userProfileStore: () => new DynamoUserProfileStore({ client, tableName: TABLES.USER }),
   userCourseStore: () => new DynamoUserCourseStore({ client, tableName: TABLES.USER_COURSE }),
   authTokenStore: () => new DynamoAuthTokenStore({ client, tableName: TABLES.AUTH_DATA }),
-  passwordCredentialStore: () =>
-    new DynamoPasswordCredentialStore({ client, tableName: TABLES.AUTH_DATA }),
 };
 
 const ok = (result) => ({ result, statusCode: 200 });
 
 /**
  * 로그인한 사용자 Route(기존 User Lambda). 사용자 확인 → JSON 본문 해석 순서도 기존과 같다.
- * routeKey → ({ userId, body }) => Promise<{ result, statusCode }>
+ * routeKey → ({ userId, body, event }) => Promise<{ result, statusCode }>
  */
 const USER_ROUTES = {
   'GET /user/profile': async ({ userId }) =>
@@ -62,10 +57,11 @@ const USER_ROUTES = {
   'PATCH /user/settings': async ({ userId, body }) =>
     ok(await makeUpdateSettings({ userProfileStore: stores.userProfileStore() })(userId, body)),
 
-  'PATCH /user/password': async ({ userId, body }) =>
+  // #60: Cognito ChangePassword는 요청의 사용자 access token으로 부른다.
+  'PATCH /user/password': async ({ userId, body, event }) =>
     ok(
-      await makeChangePassword({ passwordCredentialStore: stores.passwordCredentialStore() })(
-        userId,
+      await makeChangePassword({ identityProvider: stores.identityProvider() })(
+        { userId, accessToken: getAccessToken(event) },
         body,
       ),
     ),
@@ -124,7 +120,7 @@ exports.handler = async (event) => {
       const userId = requireUserId(event);
       // 기존 User 핸들러처럼 GET을 포함한 모든 Route에서 잘못된 JSON을 거부한다.
       const body = parseBody(event);
-      response = await USER_ROUTES[routeKey]({ userId, body });
+      response = await USER_ROUTES[routeKey]({ userId, body, event });
     } else if (Object.hasOwn(AUTH_ROUTES, routeKey)) {
       const body = parseBody(event);
       response = await AUTH_ROUTES[routeKey]({ event, body });

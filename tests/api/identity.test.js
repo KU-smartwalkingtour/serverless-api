@@ -28,6 +28,7 @@ const {
   GlobalSignOutCommand,
   ForgotPasswordCommand,
   ConfirmForgotPasswordCommand,
+  ChangePasswordCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 
 const identity = require('../../services/identity/handler');
@@ -38,7 +39,6 @@ const {
   COGNITO_SUB,
   CURRENT_PASSWORD,
   userInfoItem,
-  passwordItem,
   authenticationResult,
   fakeExternalApis,
 } = require('../fixtures/api');
@@ -300,39 +300,79 @@ describe('PATCH /user/settings', () => {
   });
 });
 
+// #60 · F6: 레거시 AUTH_DATA 비밀번호 행이 아니라 Cognito ChangePassword(사용자 access token)로 바꾼다.
+// 200·400·401 스냅샷은 변경 전과 같아야 한다(CON-2).
 describe('PATCH /user/password', () => {
   const route = 'PATCH /user/password';
-
-  beforeEach(() => {
-    ddbMock
-      .on(GetCommand, {
-        TableName: TABLES.AUTH_DATA,
-        Key: { user_id: USER_ID, sort_key: 'PASSWORD_ITEM' },
-      })
-      .resolves({ Item: passwordItem(USER_ID) });
-    ddbMock.on(UpdateCommand, { TableName: TABLES.AUTH_DATA }).resolves({});
-  });
+  const ACCESS_TOKEN = 'test-access-token';
+  const NEW_PASSWORD = 'new-password-1234';
+  const withToken = (body) => ({ headers: { authorization: `Bearer ${ACCESS_TOKEN}` }, body });
 
   test('200 정상', async () => {
+    cognitoMock.on(ChangePasswordCommand).resolves({});
     expect(
-      await invoke(identity.handler, route, {
-        body: { currentPassword: CURRENT_PASSWORD, newPassword: 'new-password-1234' },
-      }),
+      await invoke(
+        identity.handler,
+        route,
+        withToken({ currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD }),
+      ),
     ).toMatchSnapshot();
+    expect(cognitoMock.commandCalls(ChangePasswordCommand).map((c) => c.args[0].input)).toEqual([
+      {
+        AccessToken: ACCESS_TOKEN,
+        PreviousPassword: CURRENT_PASSWORD,
+        ProposedPassword: NEW_PASSWORD,
+      },
+    ]);
+    // 레거시 비밀번호 행은 더 이상 읽거나 쓰지 않는다.
+    expect(ddbMock.calls()).toEqual([]);
   });
 
   test('400 필드 누락', async () => {
     expect(
-      await invoke(identity.handler, route, { body: { currentPassword: CURRENT_PASSWORD } }),
+      await invoke(identity.handler, route, withToken({ currentPassword: CURRENT_PASSWORD })),
     ).toMatchSnapshot();
+    expect(cognitoMock.calls()).toEqual([]);
   });
 
   test('401 현재 비밀번호 불일치', async () => {
+    cognitoMock
+      .on(ChangePasswordCommand)
+      .rejects(awsError('NotAuthorizedException', 'Incorrect username or password.'));
+    expect(
+      await invoke(
+        identity.handler,
+        route,
+        withToken({ currentPassword: 'wrong-password', newPassword: NEW_PASSWORD }),
+      ),
+    ).toMatchSnapshot();
+  });
+
+  test('400 새 비밀번호 정책 위반(#60)', async () => {
+    cognitoMock
+      .on(ChangePasswordCommand)
+      .rejects(
+        awsError(
+          'InvalidPasswordException',
+          'Password did not conform with policy: Password not long enough',
+        ),
+      );
+    expect(
+      await invoke(
+        identity.handler,
+        route,
+        withToken({ currentPassword: CURRENT_PASSWORD, newPassword: 'short' }),
+      ),
+    ).toMatchSnapshot();
+  });
+
+  test('401 Authorization 헤더 없음(#60)', async () => {
     expect(
       await invoke(identity.handler, route, {
-        body: { currentPassword: 'wrong-password', newPassword: 'new-password-1234' },
+        body: { currentPassword: CURRENT_PASSWORD, newPassword: NEW_PASSWORD },
       }),
     ).toMatchSnapshot();
+    expect(cognitoMock.calls()).toEqual([]);
   });
 });
 

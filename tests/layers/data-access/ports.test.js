@@ -10,7 +10,6 @@ test.each([
   'SafetyCache',
   'UserLocationStore',
   'AuthTokenStore',
-  'PasswordCredentialStore',
 ])('%s 메모리 구현은 모든 메서드를 제공한다', (name) => {
   const className = 'InMemory' + name;
   const Store = require('data-access/adapters/memory/' + className)[className];
@@ -31,7 +30,6 @@ test.each([
   ['UserProfileStore', 'DynamoUserProfileStore'],
   ['UserLocationStore', 'DynamoUserLocationStore'],
   ['AuthTokenStore', 'DynamoAuthTokenStore'],
-  ['PasswordCredentialStore', 'DynamoPasswordCredentialStore'],
 ])('#49 %s DynamoDB 구현은 모든 메서드를 제공한다', (name, className) => {
   const Store = require('data-access/adapters/dynamo/' + className)[className];
   const store = new Store({ client: {}, tableName: 't' });

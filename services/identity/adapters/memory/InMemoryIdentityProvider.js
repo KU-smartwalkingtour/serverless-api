@@ -123,6 +123,25 @@ class InMemoryIdentityProvider {
     this.resetCodes.delete(email);
   }
 
+  /** #60: access token(`access-<userId>`)으로 사용자를 찾는다. 새 비밀번호는 8자 이상이어야 한다(User Pool 기본 정책). */
+  async changePassword({ accessToken, currentPassword, newPassword }) {
+    this.#maybeFail('changePassword');
+    const user = [...this.users.values()].find((u) => `access-${u.userId}` === accessToken);
+    if (!user || !user.enabled || user.password !== currentPassword) {
+      throw new IdentityProviderError(
+        REASONS.INVALID_CREDENTIALS,
+        'Incorrect username or password.',
+      );
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      throw new IdentityProviderError(
+        REASONS.INVALID_PASSWORD,
+        'Password did not conform with policy: Password not long enough',
+      );
+    }
+    user.password = newPassword;
+  }
+
   async disableUser(userId) {
     this.#maybeFail('disableUser');
     const user = this.#byUserId(userId);

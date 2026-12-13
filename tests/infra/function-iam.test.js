@@ -339,12 +339,9 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
         expect(allows(fn(), action, table('userCourse'))).toBe(false);
     });
 
-    test('AUTH_DATA는 과도기 GetItem·Query·UpdateItem만, GSI는 없다', () => {
-      expect(actionsOn(fn(), table('authData'))).toEqual([
-        'dynamodb:GetItem',
-        'dynamodb:Query',
-        'dynamodb:UpdateItem',
-      ]);
+    // #60: 비밀번호 행(PASSWORD_ITEM) 읽기가 없어져 GetItem을 뺐다. 탈퇴의 레거시 토큰 폐기만 남는다.
+    test('AUTH_DATA는 과도기 Query·UpdateItem만, GSI는 없다', () => {
+      expect(actionsOn(fn(), table('authData'))).toEqual(['dynamodb:Query', 'dynamodb:UpdateItem']);
       expect(actionsOn(fn(), table('authData'), { index: true })).toEqual([]);
     });
 
