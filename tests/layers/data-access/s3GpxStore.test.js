@@ -9,7 +9,6 @@ const { S3GpxStore } = require('data-access/adapters/s3/S3GpxStore');
 const { InMemoryGpxStore } = require('data-access/adapters/memory/InMemoryGpxStore');
 const { DataIntegrityError } = require('data-access/shared/errors');
 const { parseGpxCoordinates } = require('../../../src/utils/course/gpx-coordinates');
-const { getCoordinatesFromGpx } = require('../../../src/utils/course/course-gpx');
 const { gpxXml } = require('../../fixtures/courses');
 
 const s3Mock = mockClient(S3Client);
@@ -30,7 +29,12 @@ test('GpxStore 포트를 구현하고 gpx_files/{courseId}.gpx를 한 번 읽는
   s3Mock.on(GetObjectCommand).resolves({ Body: Readable.from([Buffer.from(gpxXml)]) });
 
   expect(assertImplements('GpxStore', store)).toBe(store);
-  expect(await store.getCoordinates('seoultrail_1')).toEqual(await getCoordinatesFromGpx(gpxXml));
+  // 기대값은 AS-IS 파서 결과(소수점 여섯 자리 반올림, 원래 순서)다.
+  expect(await store.getCoordinates('seoultrail_1')).toEqual([
+    { lat: 37.6872, lon: 127.0464 },
+    { lat: 37.688012, lon: 127.047123 },
+    { lat: 37.689146, lon: 127.048235 },
+  ]);
   expect(inputs()).toEqual([{ Bucket: 'gpx-test', Key: 'gpx_files/seoultrail_1.gpx' }]);
 });
 

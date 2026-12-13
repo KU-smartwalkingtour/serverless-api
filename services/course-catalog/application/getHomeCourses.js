@@ -1,16 +1,9 @@
-/** #116 · P1 2절, PORT_CONTRACTS 1절. */
-const { ServerError, ERROR_CODES } = require('../../../src/utils/error');
+/** #116 · #48 · P1 2절, PORT_CONTRACTS 1절. 홈은 거리순 코스 탐색이다. */
+const { makeSearchCourses } = require('./searchCourses');
 
-const { nearestCourses } = require('../domain/nearestCourses');
-const makeGetHomeCourses =
-  ({ courseStore }) =>
-  async ({ lat, lon, n }) => {
-    if (!lat || !lon || !n) throw new ServerError(ERROR_CODES.INVALID_QUERY_PARAMS, 400);
-    return nearestCourses(
-      await courseStore.search({}),
-      parseFloat(lat),
-      parseFloat(lon),
-      parseInt(n),
-    );
-  };
+const makeGetHomeCourses = ({ courseStore }) => {
+  const searchCourses = makeSearchCourses({ courseStore });
+  return async ({ lat, lon, n } = {}) => searchCourses({ lat, lon, n, sortBy: 'distance' });
+};
+
 module.exports = { makeGetHomeCourses };

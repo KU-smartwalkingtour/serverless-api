@@ -13,7 +13,6 @@
  *   files { [courseId]: string } 코스별 GPX 원문. 하네스가 저장소(S3 등)에 미리 넣는다.
  */
 const { gpxXml } = require('../fixtures/courses');
-const { getCoordinatesFromGpx } = require('../../src/utils/course/course-gpx');
 const { DataIntegrityError } = require('data-access/shared/errors');
 const { useHarness } = require('./support/contract');
 
@@ -252,17 +251,21 @@ function describeGpxStoreContract(name, makeHarness) {
       const { store } = await setup({ files: { mixed: content } });
 
       const coordinates = await store.getCoordinates('mixed');
-      expect(coordinates).toHaveLength(3);
-      expect(coordinates).toEqual(await getCoordinatesFromGpx(content));
+      // 기대값은 AS-IS(7aed617) 파서 결과다. 경로점 다음에 웨이포인트가 온다.
+      expect(coordinates).toEqual([
+        { lat: 37.1, lon: 127.1 },
+        { lat: 37.2, lon: 127.2 },
+        { lat: 37.5, lon: 127.5 },
+      ]);
     });
 
     test.each([
       ['XML이 아닌 내용', 'this is not gpx'],
       ['좌표가 하나도 없는 GPX', gpx([])],
-    ])('%s은 기존 GPX 파서와 같은 결과를 반환한다', async (_label, content) => {
+    ])('%s은 기존 GPX 파서처럼 빈 좌표 목록을 반환한다', async (_label, content) => {
       const { store } = await setup({ files: { odd: content } });
 
-      expect(await store.getCoordinates('odd')).toEqual(await getCoordinatesFromGpx(content));
+      expect(await store.getCoordinates('odd')).toEqual([]);
     });
   });
 }

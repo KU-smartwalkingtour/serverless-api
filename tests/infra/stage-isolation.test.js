@@ -179,25 +179,48 @@ describe('런타임 리소스 이름', () => {
     expect(() => config.TABLE_NAME).toThrow('COURSE_DATA_TABLE_NAME environment variable must be configured');
   });
 
+  // #48: 기존 course-gpx.js의 S3 직접 접근을 지우고, 실제 Courses 핸들러가 조립한 S3GpxStore로 검사한다.
+  const coordinatesEvent = {
+    routeKey: 'GET /courses/{courseId}/coordinates',
+    pathParameters: { courseId: 'test-course' },
+  };
+  // 트랙 구간은 점이 두 개 이상이어야 좌표로 읽힌다.
+  const tinyGpx =
+    '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="37.5" lon="127.0"/><trkpt lat="37.6" lon="127.1"/></trkseg></trk></gpx>';
+  const coursesHandler = () => require('../../src/functions/courses').handler;
+
   test.each([
     [{ GPX_BUCKET_NAME: '  ku-swt-dev-gpxbucket  ', AWS_LAMBDA_FUNCTION_NAME: 'test-function' }, 'ku-swt-dev-gpxbucket'],
+    [{ GPX_BUCKET_NAME: 'ku-swt-dev-gpxbucket' }, 'ku-swt-dev-gpxbucket'],
     [{}, 'local-gpx-bucket'],
-  ])('GetObject에 설정된 버킷이나 로컬 기본값을 사용한다 (%j)', async (env, bucket) => {
+  ])('Courses 좌표 조회는 GetObject에 설정된 버킷이나 로컬 기본값을 사용한다 (%j)', async (env, bucket) => {
     Object.assign(process.env, env);
-    const { getGpxContentFromS3 } = require('../../src/utils/course/course-gpx');
-    s3Mock.on(GetObjectCommand).resolves({ Body: Readable.from([Buffer.from('<gpx/>')]) });
-    await expect(getGpxContentFromS3('test-course')).resolves.toBe('<gpx/>');
-    expect(s3Mock.commandCalls(GetObjectCommand)[0].args[0].input).toEqual({
-      Bucket: bucket,
-      Key: 'gpx_files/test-course.gpx',
-    });
+    s3Mock.on(GetObjectCommand).resolves({ Body: Readable.from([Buffer.from(tinyGpx)]) });
+    const res = await coursesHandler()(coordinatesEvent);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual([
+      { lat: 37.5, lon: 127 },
+      { lat: 37.6, lon: 127.1 },
+    ]);
+    expect(s3Mock.commandCalls(GetObjectCommand).map((call) => call.args[0].input)).toEqual([
+      { Bucket: bucket, Key: 'gpx_files/test-course.gpx' },
+    ]);
   });
 
-  test('Lambda에서 GPX_BUCKET_NAME이 누락되면 S3 호출 전에 실패한다', async () => {
-    process.env.AWS_LAMBDA_FUNCTION_NAME = 'test-function';
-    const { getGpxContentFromS3 } = require('../../src/utils/course/course-gpx');
-    await expect(getGpxContentFromS3('test-course'))
-      .rejects.toThrow('GPX_BUCKET_NAME environment variable must be configured');
+  test.each([
+    ['누락', {}],
+    ['공백뿐', { GPX_BUCKET_NAME: '   ' }],
+  ])('Lambda에서 GPX_BUCKET_NAME이 %s이면 S3 호출 전에 500으로 실패한다', async (_label, env) => {
+    Object.assign(process.env, { AWS_LAMBDA_FUNCTION_NAME: 'test-function' }, env);
+    const { logger } = require('../../src/utils/logger');
+    const logError = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    const res = await coursesHandler()(coordinatesEvent);
+    expect(res.statusCode).toBe(500);
+    expect(JSON.parse(res.body).error.code).toBe('UNEXPECTED_ERROR');
+    expect(logError).toHaveBeenCalledWith(
+      'Courses handler error',
+      expect.objectContaining({ error: 'GPX_BUCKET_NAME environment variable must be configured' }),
+    );
     expect(s3Mock.calls()).toHaveLength(0);
   });
 });

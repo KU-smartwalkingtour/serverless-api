@@ -14,7 +14,6 @@ const { DynamoUserCourseStore } = require('data-access/adapters/dynamo/DynamoUse
 const { DynamoUserProfileStore } = require('data-access/adapters/dynamo/DynamoUserProfileStore');
 const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
 const { InMemoryCourseStore } = require('data-access/adapters/memory/InMemoryCourseStore');
-const { getAllCourses } = require('../../../src/services/courseService');
 const { getStats, getProfile } = require('../../../src/services/userService');
 const { courseList } = require('../../fixtures/api');
 
@@ -58,10 +57,13 @@ test('search는 빈 페이지를 지나 마지막 코스까지 메모리 구현�
 });
 
 test.each([{}, { difficulty: '상' }])(
-  'search는 getAllCourses와 같은 코스 행을 반환한다 (%j)',
+  'search는 기존 getAllCourses처럼 난이도로만 거른 코스 행을 원래 순서로 반환한다 (%j)',
   async (filter) => {
+    // 기존 getAllCourses는 #48에서 searchCourses 유스케이스로 옮겼다. 정렬·제한 없는 결과와 같다.
     mock.on(ScanCommand).resolves({ Items: courseList() });
-    const rows = await getAllCourses(filter);
+    const rows = courseList().filter(
+      (row) => !filter.difficulty || row.course_difficulty === filter.difficulty,
+    );
     expect(rows.length).toBeGreaterThan(0);
     expect(await courses.search(filter)).toEqual(rows);
   },
