@@ -2,8 +2,8 @@
 
 exports[`GET /api-docs 200 정상: Swagger UI HTML 1`] = `
 {
-  "bodyLength": 26255,
-  "bodySha256": "13f03a9cdf9e1aa2323193f6e32e587f0131109a95d87919ef88828654a9d85a",
+  "bodyLength": 26203,
+  "bodySha256": "6c02281188c231b325b6e4ae69a0d3d503f05f6f4cc08bb61896cc5fca819d03",
   "headers": {
     "Cache-Control": "public, max-age=3600",
     "Content-Type": "text/html; charset=utf-8",
@@ -15,7 +15,7 @@ exports[`GET /api-docs 200 정상: Swagger UI HTML 1`] = `
 
 exports[`GET /api-docs/json 200 정상: OpenAPI JSON 1`] = `
 {
-  "bodySha256": "519e0cf5b57d8dc99e4cb7e74cbd150196ffef95ab73499cdff20f1e2a53af38",
+  "bodySha256": "be542f32519bda09971242ec3399eb9ce8c4ca089d7ca35f1cc1df86e9cacd7f",
   "headers": {
     "Access-Control-Allow-Origin": "*",
     "Cache-Control": "no-store, max-age=0",

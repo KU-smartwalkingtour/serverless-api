@@ -1,7 +1,9 @@
 /**
  * Swagger UI Lambda Handler
  * /api-docs 경로에서 Swagger UI를, /api-docs/json 경로에서 OpenAPI JSON을 제공
+ * #113: servers는 고정하지 않고 요청이 들어온 API 도메인으로 정한다(src/utils/openapi-servers.js).
  */
+const { withRequestServers } = require('../../utils/openapi-servers');
 
 const openApiSpec = {
   openapi: '3.0.0',
@@ -227,7 +229,6 @@ const openApiSpec = {
     },
   },
   security: [{ bearerAuth: [] }],
-  servers: [{ url: 'https://obc0v1juwf.execute-api.ap-northeast-2.amazonaws.com', description: 'Production API Gateway' }],
   paths: {
     '/auth/forgot-password/send': {
       post: {
@@ -806,7 +807,7 @@ const openApiSpec = {
   },
 };
 
-const swaggerUiHtml = `<!DOCTYPE html>
+const swaggerUiHtml = (spec) => `<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
@@ -824,7 +825,7 @@ const swaggerUiHtml = `<!DOCTYPE html>
   <script>
     window.onload = function() {
       SwaggerUIBundle({
-        spec: ${JSON.stringify(openApiSpec)},
+        spec: ${JSON.stringify(spec)},
         dom_id: '#swagger-ui',
         deepLinking: true,
         presets: [SwaggerUIBundle.presets.apis],
@@ -842,6 +843,6 @@ exports.handler = async (event) => {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
     },
-    body: swaggerUiHtml,
+    body: swaggerUiHtml(withRequestServers(openApiSpec, event)),
   };
 };
