@@ -3,7 +3,8 @@
  * /api-docs/json 경로에서 OpenAPI JSON을 제공
  */
 
-const openApiSpec = require('./index.js');
+// #113: servers는 고정하지 않고 요청이 들어온 API 도메인으로 정한다(src/utils/openapi-servers.js).
+const { withRequestServers } = require('../../utils/openapi-servers');
 
 // index.js에서 openApiSpec을 export하지 않으므로 여기서 다시 정의
 const spec = {
@@ -208,7 +209,6 @@ const spec = {
     },
   },
   security: [{ bearerAuth: [] }],
-  servers: [{ url: 'https://obc0v1juwf.execute-api.ap-northeast-2.amazonaws.com', description: 'Production API Gateway' }],
   paths: {
     '/auth/forgot-password/send': { post: { summary: '비밀번호 재설정 코드 전송', tags: ['Auth'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string', format: 'email' } } } } } }, responses: { 200: { description: '비밀번호 재설정 코드가 전송되었습니다.' }, 400: { description: '입력값이 유효하지 않음' }, 404: { description: '사용자를 찾을 수 없음' }, 429: { description: '요청 횟수 제한 초과' }, 500: { description: '서버 오류' } } } },
     '/auth/forgot-password/verify': { post: { summary: '비밀번호 재설정 코드 검증', tags: ['Auth'], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['email', 'code', 'newPassword'], properties: { email: { type: 'string', format: 'email' }, code: { type: 'string' }, newPassword: { type: 'string', minLength: 8 } } } } } }, responses: { 200: { description: '비밀번호가 성공적으로 재설정되었습니다.' }, 400: { description: '유효하지 않은 코드' }, 404: { description: '사용자를 찾을 수 없음' }, 500: { description: '서버 오류' } } } },
@@ -239,7 +239,7 @@ const spec = {
   },
 };
 
-exports.handler = async () => {
+exports.handler = async (event) => {
   return {
     statusCode: 200,
     headers: {
@@ -247,6 +247,6 @@ exports.handler = async () => {
       'Cache-Control': 'no-store, max-age=0',
       'Access-Control-Allow-Origin': '*',
     },
-    body: JSON.stringify(spec),
+    body: JSON.stringify(withRequestServers(spec, event)),
   };
 };
