@@ -66,8 +66,8 @@ SEOUL_TRAIL_API_KEY=your_seoul_trail_api_key
 
 # Medical APIs (국립중앙의료원)
 NMC_HOSPITAL_KEY=your_nmc_hospital_key
-# (Optional) 기본값: http://apis.data.go.kr/B551182/hospInfoServicev2
-NMC_HOSPITAL_ENDPOINT=http://apis.data.go.kr/B551182/hospInfoServicev2
+# (Optional) 기본값: https://apis.data.go.kr/B552657/HsptlAsembySearchService
+NMC_HOSPITAL_ENDPOINT=https://apis.data.go.kr/B552657/HsptlAsembySearchService
 ```
 
 ### 3. Installation

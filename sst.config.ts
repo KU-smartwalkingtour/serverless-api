@@ -132,7 +132,7 @@ export default $config({
       KMA_API_KEY: process.env.KMA_API_KEY!,
       NMC_HOSPITAL_ENDPOINT:
         process.env.NMC_HOSPITAL_ENDPOINT ||
-        "http://apis.data.go.kr/B551182/hospInfoServicev2",
+        "https://apis.data.go.kr/B552657/HsptlAsembySearchService",
       NMC_HOSPITAL_KEY: process.env.NMC_HOSPITAL_KEY!,
     };
 
