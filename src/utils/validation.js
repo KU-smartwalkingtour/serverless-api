@@ -84,7 +84,9 @@ const logWalkSchema = z.object({
       required_error: '걷기 거리는 필수입니다.',
       invalid_type_error: '걷기 거리는 숫자여야 합니다.',
     })
-    .positive('걷기 거리는 양수여야 합니다.'),
+    .positive('걷기 거리는 양수여야 합니다.')
+    // #57 · P3 1절: 1회 100 km 이하를 도메인 규칙으로 둔다(WalkLog도 같은 범위를 확인한다).
+    .max(100, '걷기 거리는 1회 100km 이하여야 합니다.'),
 });
 
 const updatePasswordSchema = z.object({

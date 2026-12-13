@@ -23,6 +23,7 @@ const ERROR_CODES = {
   RESOURCE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
   COURSE_NOT_FOUND: 'COURSE_NOT_FOUND',
   USER_NOT_FOUND_FOR_RESOURCE: 'USER_NOT_FOUND_FOR_RESOURCE',
+  IDEMPOTENCY_KEY_CONFLICT: 'IDEMPOTENCY_KEY_CONFLICT',
 
   // 외부 API 관련 (EXTERNAL_*)
   WEATHER_API_ERROR: 'WEATHER_API_ERROR',
@@ -61,6 +62,9 @@ const ERROR_MESSAGES = {
   [ERROR_CODES.RESOURCE_NOT_FOUND]: '요청한 리소스를 찾을 수 없습니다.',
   [ERROR_CODES.COURSE_NOT_FOUND]: '코스를 찾을 수 없습니다.',
   [ERROR_CODES.USER_NOT_FOUND_FOR_RESOURCE]: '사용자를 찾을 수 없습니다.',
+  // #57: 같은 Idempotency-Key로 내용이 다른 요청이 왔다(키 재사용 오류).
+  [ERROR_CODES.IDEMPOTENCY_KEY_CONFLICT]:
+    '같은 Idempotency-Key로 다른 내용의 요청이 이미 처리되었습니다.',
 
   // 외부 API 관련
   [ERROR_CODES.WEATHER_API_ERROR]: '날씨 데이터를 조회하는 중 오류가 발생했습니다.',

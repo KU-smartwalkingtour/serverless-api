@@ -38,8 +38,11 @@ test.each([
   expect(assertImplements(name, store)).toBe(store);
 });
 
-test('#49 DynamoWalkLog는 record·getStats를 제공한다(recordOnce는 #57)', () => {
+test('#57 DynamoWalkLog는 recordOnce·getStats를 모두 제공하고 #49 임시 메서드 record는 없다', () => {
   const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
-  const store = new DynamoWalkLog({ client: {}, tableName: 't' });
-  expect(assertImplements('WalkLog', store, ['record', 'getStats'])).toBe(store);
+  const { InMemoryWalkLog } = require('data-access/adapters/memory/InMemoryWalkLog');
+  const store = new DynamoWalkLog({ client: {}, tableName: 't', legacyTableName: 'l' });
+  expect(assertImplements('WalkLog', store)).toBe(store);
+  expect(store.record).toBeUndefined();
+  expect(new InMemoryWalkLog().record).toBeUndefined();
 });

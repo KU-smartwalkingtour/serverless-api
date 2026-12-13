@@ -13,6 +13,7 @@ const {
   PutCommand,
   QueryCommand,
   UpdateCommand,
+  TransactWriteCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const {
   CognitoIdentityProviderClient,
@@ -189,26 +190,51 @@ describe('GET /user/stats', () => {
 describe('POST /user/stats/walk', () => {
   const route = 'POST /user/stats/walk';
 
-  test('200: 누적값이 없거나 0 이상일 때만 더하는 조건부 증가 한 번으로 기록한다', async () => {
+  test('200: STATS가 없으면 옛 활동 행 누적값에서 이어 더해 WALK#·STATS를 한 트랜잭션으로 쓴다 (#57)', async () => {
     ddbMock
-      .on(UpdateCommand, { TableName: TABLES.USER })
-      .resolves({ Attributes: { total_walk_distance_km: 3.2, updated_at: NOW } });
-    const res = await invoke(userActivity.handler, route, { body: { distance_km: 3.2 } });
-    expect(res).toMatchObject({ statusCode: 200, body: { new_total: 3.2 } });
-    expect(inputs(UpdateCommand)).toEqual([
-      expect.objectContaining({
+      .on(GetCommand, {
+        TableName: TABLES.USER,
         Key: { user_id: USER_ID, sort_key: 'USER_ACTIVITY_ITEM' },
-        ConditionExpression:
-          'attribute_not_exists(total_walk_distance_km) OR total_walk_distance_km >= :zero',
-        ExpressionAttributeValues: { ':val': 3.2, ':zero': 0, ':now': NOW },
-      }),
-    ]);
+      })
+      .resolves({ Item: { user_id: USER_ID, total_walk_distance_km: 10, updated_at: NOW } });
+    ddbMock.on(TransactWriteCommand).resolves({});
+    const res = await invoke(userActivity.handler, route, {
+      body: { distance_km: 3.2 },
+      headers: { 'idempotency-key': 'walk-1' },
+    });
+    expect(res).toMatchObject({ statusCode: 200, body: { new_total: 13.2 } });
+    expect(res.headers).not.toHaveProperty('X-Idempotency-Warning');
+    const [{ TransactItems }] = inputs(TransactWriteCommand);
+    expect(TransactItems.map((item) => Object.keys(item)[0])).toEqual(['Put', 'Update']);
+    expect(TransactItems[0].Put).toMatchObject({
+      TableName: TABLES.USER_COURSE,
+      Item: {
+        user_id: USER_ID,
+        sort_key: 'WALK#walk-1',
+        distance_km: 3.2,
+        walked_at: NOW,
+        new_total: 13.2,
+      },
+      ConditionExpression: 'attribute_not_exists(sort_key)',
+    });
+    expect(TransactItems[1].Update).toMatchObject({
+      TableName: TABLES.USER_COURSE,
+      Key: { user_id: USER_ID, sort_key: 'STATS' },
+    });
+    // 옛 활동 행에는 쓰지 않는다.
+    expect(inputs(UpdateCommand)).toEqual([]);
   });
 
-  test('500: 저장된 누적값이 손상돼 조건이 실패하면 오류로 응답한다', async () => {
-    ddbMock.on(UpdateCommand, { TableName: TABLES.USER }).rejects(conditionFailed());
+  test('500: 저장된 옛 누적값이 손상되면 아무것도 쓰지 않고 오류로 응답한다', async () => {
+    ddbMock
+      .on(GetCommand, {
+        TableName: TABLES.USER,
+        Key: { user_id: USER_ID, sort_key: 'USER_ACTIVITY_ITEM' },
+      })
+      .resolves({ Item: { user_id: USER_ID, total_walk_distance_km: -1 } });
     const res = await invoke(userActivity.handler, route, { body: { distance_km: 1 } });
     expect(res.statusCode).toBe(500);
+    expect(inputs(TransactWriteCommand)).toEqual([]);
   });
 });
 

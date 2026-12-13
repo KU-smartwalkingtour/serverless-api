@@ -8,6 +8,9 @@
  *    호출 옵션에 따라 어댑터가 일부 경로만 쓰는 메서드(METHOD_VARIANTS)는 그 경로의 메서드로 바꿔 따라간다.
  * 3. 어댑터의 각 메서드가 만드는 SDK Command(this.#private 호출을 따라감)와 IndexName을 읽는다.
  * 4. Command → IAM 작업, 포트 → 자원(테이블·GSI·버킷·User Pool)으로 바꾼다.
+ *    #57: TransactWriteCommand는 IAM 작업이 따로 없다. 안의 Put·Update·Delete·ConditionCheck 항목을 각각
+ *    PutItem·UpdateItem·DeleteItem·ConditionCheckItem으로 본다. Command의 TableName이 this.<속성>이면
+ *    PORT_RESOURCES의 tableProps로 테이블을 고른다(없으면 table).
  * 5. 조립 지점이 읽는 TABLES.<X>와 env.<X>로 필요한 환경 변수를 정한다.
  *
  * 코드로 정할 수 없는 것(포트가 쓰는 테이블, GSI 이름 후보)만 PORT_RESOURCES에 적고,
@@ -27,7 +30,8 @@ const PORT_RESOURCES = {
     table: 'userCourse',
     indexes: ['usercourse_saved_at_index', 'usercourse_updated_at_index'],
   },
-  WalkLog: { table: 'user' },
+  // #57: WALK#·STATS는 USER_COURSE, STATS가 없을 때 읽는 옛 누적값은 USER_TABLE(legacyTableName).
+  WalkLog: { table: 'userCourse', tableProps: { legacyTableName: 'user' } },
   UserLocationStore: { table: 'user' },
   UserProfileStore: { table: 'user', indexes: ['EmailIndex'] },
   AuthTokenStore: { table: 'authData' },
@@ -71,6 +75,14 @@ const DYNAMO_ACTIONS = {
   BatchGetCommand: 'BatchGetItem',
   BatchWriteCommand: 'BatchWriteItem',
 };
+/** TransactWriteItems 항목 종류 → 같은 권한을 쓰는 Command(#57). */
+const TRANSACT_ITEMS = {
+  Put: 'PutCommand',
+  Update: 'UpdateCommand',
+  Delete: 'DeleteCommand',
+  ConditionCheck: 'ConditionCheckCommand',
+};
+DYNAMO_ACTIONS.ConditionCheckCommand = 'ConditionCheckItem';
 /** 앱 클라이언트 ID나 사용자 토큰으로 호출하는 공개 Cognito API. IAM 권한이 필요 없다. */
 const COGNITO_PUBLIC = new Set([
   'SignUpCommand',
@@ -99,8 +111,10 @@ function listJs(dir) {
 }
 
 /**
- * 어댑터 파일의 메서드별 SDK Command. { methods: { name: [{ command, indexes }] }, literals }
+ * 어댑터 파일의 메서드별 SDK Command. { methods: { name: [{ command, indexes, tableProp }] }, literals }
  * indexes: IndexName이 없으면 null, 정적으로 정해지면 [이름], 정할 수 없으면 'dynamic'.
+ * tableProp: TableName이 this.<속성>이면 그 속성 이름, 아니면 null.
+ * TransactWriteCommand는 TransactItems의 항목마다 하나씩 펼친다(#57).
  */
 function analyzeAdapter(file) {
   const sf = parse(file);
@@ -119,6 +133,45 @@ function analyzeAdapter(file) {
     if (ts.isStringLiteral(init)) return [init.text];
     if (ts.isIdentifier(init) && consts[init.text]) return [consts[init.text]];
     return 'dynamic';
+  };
+
+  const propOf = (objectLiteral, name) =>
+    objectLiteral.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === name)
+      ?.initializer;
+  const tablePropOf = (objectLiteral) => {
+    const init = propOf(objectLiteral, 'TableName');
+    return init &&
+      ts.isPropertyAccessExpression(init) &&
+      init.expression.kind === ts.SyntaxKind.ThisKeyword
+      ? init.name.text
+      : null;
+  };
+  const commandsOf = (newExpr) => {
+    const name = newExpr.expression.text;
+    const arg = newExpr.arguments?.[0];
+    const literal = arg && ts.isObjectLiteralExpression(arg) ? arg : null;
+    if (name !== 'TransactWriteCommand') {
+      return [
+        { command: name, indexes: indexesOf(newExpr), tableProp: literal && tablePropOf(literal) },
+      ];
+    }
+    const items = literal && propOf(literal, 'TransactItems');
+    if (!items || !ts.isArrayLiteralExpression(items))
+      throw new Error(`${file}: TransactItems를 정적으로 읽을 수 없다`);
+    return items.elements.map((element) => {
+      const entry =
+        ts.isObjectLiteralExpression(element) && element.properties.length === 1
+          ? element.properties[0]
+          : null;
+      const kind = entry && ts.isPropertyAssignment(entry) ? entry.name.getText(sf) : null;
+      if (!TRANSACT_ITEMS[kind] || !ts.isObjectLiteralExpression(entry.initializer))
+        throw new Error(`${file}: 해석하지 못하는 트랜잭션 항목 ${kind}`);
+      return {
+        command: TRANSACT_ITEMS[kind],
+        indexes: null,
+        tableProp: tablePropOf(entry.initializer),
+      };
+    });
   };
 
   const visit = (node, method) => {
@@ -143,7 +196,7 @@ function analyzeAdapter(file) {
         ts.isIdentifier(node.expression) &&
         node.expression.text.endsWith('Command')
       )
-        method.commands.push({ command: node.expression.text, indexes: indexesOf(node) });
+        method.commands.push(...commandsOf(node));
       if (
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
@@ -264,21 +317,38 @@ function effectiveMethodsOf(svc, port) {
 
 /** 조립 코드의 new <Adapter>({ tableName: TABLES.X }) → { Adapter: outputs.tables 키 } */
 function wiredTablesOf(svc) {
+  return Object.fromEntries(
+    Object.entries(wiredTablePropsOf(svc))
+      .filter(([, props]) => props.tableName)
+      .map(([adapter, props]) => [adapter, props.tableName]),
+  );
+}
+
+/**
+ * 조립 코드의 new <Adapter>({ <속성>: TABLES.X, ... }) → { Adapter: { 속성: outputs.tables 키 } } (#57)
+ * tableName 외에 legacyTableName처럼 테이블을 받는 속성도 모은다.
+ */
+function wiredTablePropsOf(svc) {
   const wired = {};
   for (const file of assemblyFilesOf(svc)) {
     const sf = parse(file);
     const visit = (node) => {
       if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
         const arg = node.arguments?.[0];
-        const prop =
-          arg &&
-          ts.isObjectLiteralExpression(arg) &&
-          arg.properties.find(
-            (p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === 'tableName',
-          );
-        const init = prop?.initializer;
-        if (init && ts.isPropertyAccessExpression(init) && init.expression.getText(sf) === 'TABLES')
-          wired[node.expression.text] = TABLES_KEY[init.name.text] ?? `?${init.name.text}`;
+        if (arg && ts.isObjectLiteralExpression(arg)) {
+          for (const p of arg.properties) {
+            const init = ts.isPropertyAssignment(p) ? p.initializer : null;
+            if (
+              init &&
+              ts.isPropertyAccessExpression(init) &&
+              init.expression.getText(sf) === 'TABLES'
+            ) {
+              wired[node.expression.text] ??= {};
+              wired[node.expression.text][p.name.getText(sf)] =
+                TABLES_KEY[init.name.text] ?? `?${init.name.text}`;
+            }
+          }
+        }
       }
       ts.forEachChild(node, visit);
     };
@@ -315,14 +385,18 @@ function requiredGrantsOf(svc, arns) {
     const used = effectiveMethodsOf(svc, port);
     for (const method of used) {
       if (!methods[method]) throw new Error(`${svc}: ${port}.${method}가 ${file}에 없다`);
-      for (const { command, indexes } of methods[method]) {
+      for (const { command, indexes, tableProp } of methods[method]) {
         const sdk = sdkOf(file);
         let action;
         let resources;
         if (sdk === 'dynamodb') {
           if (!DYNAMO_ACTIONS[command]) throw new Error(`${file}: 모르는 Command ${command}`);
           action = `dynamodb:${DYNAMO_ACTIONS[command]}`;
-          const table = arns.table(res.table);
+          const tableKey =
+            tableProp && tableProp !== 'tableName' ? res.tableProps?.[tableProp] : res.table;
+          if (!tableKey)
+            throw new Error(`${file}: PORT_RESOURCES.${port}.tableProps에 ${tableProp}가 없다`);
+          const table = arns.table(tableKey);
           const names = indexes === 'dynamic' ? res.indexes : indexes;
           resources = names ? names.map((n) => `${table}/index/${n}`) : [table];
         } else if (sdk === 's3') {
@@ -370,6 +444,7 @@ module.exports = {
   usedMethodsOf,
   effectiveMethodsOf,
   wiredTablesOf,
+  wiredTablePropsOf,
   requiredEnvOf,
   requiredGrantsOf,
   declaredGrantsOf,

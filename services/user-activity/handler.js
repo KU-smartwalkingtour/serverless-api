@@ -5,6 +5,7 @@
 const { DynamoCourseStore } = require('data-access/adapters/dynamo/DynamoCourseStore');
 const { DynamoUserCourseStore } = require('data-access/adapters/dynamo/DynamoUserCourseStore');
 const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
+const { ConflictError, ValidationError } = require('data-access/shared/errors');
 const { DynamoUserLocationStore } = require('data-access/adapters/dynamo/DynamoUserLocationStore');
 const { logger } = require('../../src/utils/logger');
 const { success, error } = require('../../src/utils/response');
@@ -31,7 +32,13 @@ const client = docClient;
 const stores = {
   courseStore: () => new DynamoCourseStore({ client, tableName: TABLES.COURSE_DATA }),
   userCourseStore: () => new DynamoUserCourseStore({ client, tableName: TABLES.USER_COURSE }),
-  walkLog: () => new DynamoWalkLog({ client, tableName: TABLES.USER }),
+  // #57: 걷기 기록·누적은 USER_COURSE(WALK#, STATS). STATS가 없을 때만 USER_TABLE의 옛 누적값을 읽는다.
+  walkLog: () =>
+    new DynamoWalkLog({
+      client,
+      tableName: TABLES.USER_COURSE,
+      legacyTableName: TABLES.USER,
+    }),
   userLocationStore: () => new DynamoUserLocationStore({ client, tableName: TABLES.USER }),
 };
 
@@ -61,6 +68,46 @@ const validated = (schema, body) => {
 };
 
 const ok = (result) => ({ result, statusCode: 200 });
+
+/**
+ * #57 · P3 1절. 앱이 걷기마다 만든 키. 재전송할 때도 같은 키를 보낸다.
+ * HTTP API는 헤더 이름을 소문자로 넘기지만 직접 호출(테스트)을 위해 대소문자를 가리지 않는다.
+ */
+const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+/** 키 없이 들어온 걷기 기록에 붙이는 경고(P3 8절의 과도기). 응답 본문은 그대로다(CON-2). */
+const IDEMPOTENCY_WARNING_HEADER = 'X-Idempotency-Warning';
+const IDEMPOTENCY_WARNING =
+  'Idempotency-Key header is missing; a retried request may be counted twice';
+
+const headerOf = (headers, name) => {
+  const entry = Object.entries(headers || {}).find(([key]) => key.toLowerCase() === name);
+  return entry ? entry[1] : undefined;
+};
+
+const idempotencyKeyOf = (headers) => {
+  const key = headerOf(headers, IDEMPOTENCY_KEY_HEADER);
+  if (key === undefined) return undefined;
+  if (typeof key !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw new ServerError(ERROR_CODES.VALIDATION_FAILED, 400, {
+      errors: [
+        {
+          field: 'Idempotency-Key',
+          message: 'Idempotency-Key는 영문·숫자·._:- 1~128자여야 합니다.',
+        },
+      ],
+    });
+  }
+  return key;
+};
+
+/** WalkLog의 계약 오류를 HTTP 오류로 바꾼다. */
+const walkLogErrorToHttp = (err) => {
+  if (err instanceof ConflictError)
+    return new ServerError(ERROR_CODES.IDEMPOTENCY_KEY_CONFLICT, 409);
+  if (err instanceof ValidationError) return new ServerError(ERROR_CODES.VALIDATION_FAILED, 400);
+  return err;
+};
 const createdOr200 = (result, created) => ({ result, statusCode: created ? 201 : 200 });
 
 /** routeKey → ({ userId, body, courseId }) => Promise<{ result, statusCode }> */
@@ -79,11 +126,25 @@ const ROUTES = {
   'GET /user/stats': async ({ userId }) =>
     ok(await makeGetStats({ walkLog: stores.walkLog() })(userId)),
 
-  'POST /user/stats/walk': async ({ userId, body }) => {
+  'POST /user/stats/walk': async ({ userId, body, headers }) => {
     const { distance_km } = validated(logWalkSchema, body);
-    return ok(
-      await makeLogWalk({ walkLog: stores.walkLog() })({ userId, distanceKm: distance_km }),
-    );
+    const requestId = idempotencyKeyOf(headers);
+    let logged;
+    try {
+      logged = await makeLogWalk({ walkLog: stores.walkLog() })({
+        userId,
+        distanceKm: distance_km,
+        requestId,
+      });
+    } catch (err) {
+      throw walkLogErrorToHttp(err);
+    }
+    return {
+      ...ok(logged.body),
+      ...(!logged.idempotent && {
+        headers: { [IDEMPOTENCY_WARNING_HEADER]: IDEMPOTENCY_WARNING },
+      }),
+    };
   },
 
   'GET /user/courses/saved-courses': async ({ userId }) =>
@@ -150,8 +211,14 @@ exports.handler = async (event) => {
       logger.warn('Route not found in UserActivity handler', { routeKey });
       throw new ServerError(ERROR_CODES.RESOURCE_NOT_FOUND, 404);
     }
-    const { result, statusCode } = await route({ userId, body, courseId });
-    return success(result, statusCode);
+    const { result, statusCode, headers } = await route({
+      userId,
+      body,
+      courseId,
+      headers: event.headers,
+    });
+    const response = success(result, statusCode);
+    return headers ? { ...response, headers: { ...response.headers, ...headers } } : response;
   } catch (err) {
     logger.error('UserActivity handler error', { error: err.message, stack: err.stack, routeKey });
     if (ServerError.isServerError(err)) {
