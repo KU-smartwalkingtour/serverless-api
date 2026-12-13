@@ -7,8 +7,12 @@
  *
  * 생성·삭제 여부는 미리 읽지 않고 조건부 쓰기의 결과로만 판단한다. 동시 요청에서도 한 요청만 created/removed다.
  * 목록은 GSI 최종 일관성을 따른다. 방금 쓴 기록은 인덱스 반영 뒤에 순서에 나타난다.
+ *
+ * #59: removeAllForUser는 사용자 파티션 전체(SAVED#, RECENT#, WALK#, STATS)를 강한 일관성 Query로 읽어
+ * BatchWriteItem 25개 단위로 지운다. 미처리 항목은 백오프 뒤 다시 보내고, 끝내 남으면 StoreError를 던진다.
  */
 const {
+  BatchWriteCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
@@ -34,13 +38,25 @@ const INDEX = Object.freeze({
 /** 조건 실패 뒤 단건 조회 사이에 행이 지워지는 경합을 몇 번까지 다시 시도할지. */
 const RECORD_RECENT_ATTEMPTS = 3;
 
+/** BatchWriteItem 한 번에 보낼 수 있는 최대 요청 수(DynamoDB 한도). */
+const BATCH_SIZE = 25;
+/** 미처리 항목(UnprocessedItems)을 다시 보내는 최대 횟수(첫 시도 포함). */
+const BATCH_ATTEMPTS = 5;
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const isConditionFailed = (err) => err?.name === 'ConditionalCheckFailedException';
 
 class DynamoUserCourseStore {
-  constructor({ client, tableName }) {
+  /**
+   * @param {{client:object, tableName:string, batchAttempts?:number, sleep?:(ms:number)=>Promise<void>}} options
+   *   batchAttempts·sleep은 테스트에서 재시도를 빠르게 확인하려고 둔다.
+   */
+  constructor({ client, tableName, batchAttempts = BATCH_ATTEMPTS, sleep = defaultSleep }) {
     if (!tableName) throw new Error('DynamoUserCourseStore requires tableName');
     this.client = client;
     this.tableName = tableName;
+    this.batchAttempts = batchAttempts;
+    this.sleep = sleep;
   }
 
   async save({ userId, courseId, savedAt }) {
@@ -163,6 +179,47 @@ class DynamoUserCourseStore {
       this.#count(userId, RECENT),
     ]);
     return { saved_courses_count, recent_courses_count };
+  }
+
+  async removeAllForUser({ userId }) {
+    requireId('userId', userId);
+    let removed = 0;
+    let startKey;
+    do {
+      const page = await this.client.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'user_id = :uid',
+          ExpressionAttributeValues: { ':uid': userId },
+          ProjectionExpression: 'user_id, sort_key',
+          ConsistentRead: true,
+          ...(startKey && { ExclusiveStartKey: startKey }),
+        }),
+      );
+      const keys = (page.Items ?? []).map(({ user_id, sort_key }) => ({ user_id, sort_key }));
+      for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+        await this.#batchDelete(userId, keys.slice(i, i + BATCH_SIZE));
+      }
+      removed += keys.length;
+      startKey = page.LastEvaluatedKey;
+    } while (startKey);
+    return { removed };
+  }
+
+  /** 키 25개 이하를 지운다. 미처리 항목은 지수 백오프 뒤 그것만 다시 보낸다. */
+  async #batchDelete(userId, keys) {
+    let requests = keys.map((Key) => ({ DeleteRequest: { Key } }));
+    for (let attempt = 0; attempt < this.batchAttempts; attempt += 1) {
+      if (attempt > 0) await this.sleep(50 * 2 ** (attempt - 1));
+      const { UnprocessedItems } = await this.client.send(
+        new BatchWriteCommand({ RequestItems: { [this.tableName]: requests } }),
+      );
+      requests = UnprocessedItems?.[this.tableName] ?? [];
+      if (requests.length === 0) return;
+    }
+    throw new StoreError(
+      `user ${userId}: 기록 ${requests.length}건을 지우지 못했다(BatchWriteItem 미처리)`,
+    );
   }
 
   async #delete(userId, courseId, prefix) {

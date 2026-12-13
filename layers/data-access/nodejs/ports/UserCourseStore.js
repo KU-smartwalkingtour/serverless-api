@@ -21,6 +21,10 @@
  * @property {(input:ListQuery) => Promise<{items:Saved[], nextCursor?:string}>} listSaved
  * @property {(input:ListQuery) => Promise<{items:Recent[], nextCursor?:string}>} listRecent
  * @property {(input:{userId:string}) => Promise<{saved_courses_count:number, recent_courses_count:number}>} getCounts
+ * @property {(input:{userId:string}) => Promise<{removed:number}>} removeAllForUser
+ *   #59 · D12(P3 3절 1단계): 회원 탈퇴의 데이터 정리. 이 사용자의 USER_COURSE 행(SAVED#, RECENT#, WALK#, STATS)을
+ *   모두 지운다. 지울 행이 없어도 성공이다(재호출 멱등). 다른 사용자의 행은 건드리지 않는다.
+ *   끝까지 지우지 못하면 오류를 던지고, 다시 부르면 남은 행부터 지운다.
  */
 const METHODS = Object.freeze([
   'save',
@@ -30,5 +34,6 @@ const METHODS = Object.freeze([
   'listSaved',
   'listRecent',
   'getCounts',
+  'removeAllForUser',
 ]);
 module.exports = { METHODS };

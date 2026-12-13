@@ -73,8 +73,10 @@ const USER_ROUTES = {
   'DELETE /user/withdraw': async ({ userId }) =>
     ok(
       await makeWithdraw({
+        userCourseStore: stores.userCourseStore(),
         userProfileStore: stores.userProfileStore(),
         authTokenStore: stores.authTokenStore(),
+        identityProvider: stores.identityProvider(),
       })(userId),
     ),
 };

@@ -14,6 +14,9 @@
  * @property {(profile:ProfileInput) => Promise<Profile>} create  조건부·멱등. 있으면 덮어쓰지 않는다
  * @property {(input:{userId:string, changes:Partial<Settings>, at?:string}) => Promise<Settings>} update
  * @property {(input:{userId:string, at:string}) => Promise<Profile & {is_active:false,deleted_at:string}>} deactivate
+ *   #59 · D12: 이미 탈퇴한 프로필이면 아무것도 바꾸지 않고 처음 deleted_at을 돌려준다(재호출 멱등). 없으면 NotFoundError
+ * @property {(userId:string) => Promise<boolean>} isWithdrawn
+ *   #59: 프로필이 탈퇴 상태인지(강한 일관성 읽기). 프로필이 없으면 false. 로그인 보정 경로가 쓴다
  */
 
 /**
@@ -28,5 +31,12 @@ const PROFILE_MUTABLE_FIELDS = Object.freeze([
   'allow_location_storage',
 ]);
 
-const METHODS = Object.freeze(['get', 'findByEmail', 'create', 'update', 'deactivate']);
+const METHODS = Object.freeze([
+  'get',
+  'findByEmail',
+  'create',
+  'update',
+  'deactivate',
+  'isWithdrawn',
+]);
 module.exports = { METHODS, PROFILE_MUTABLE_FIELDS };

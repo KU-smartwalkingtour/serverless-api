@@ -74,6 +74,18 @@ class InMemoryUserCourseStore {
     return { removed: this.recent.delete(keyOf(userId, courseId)) };
   }
 
+  /** #59: 이 사용자의 저장·최근 기록을 모두 지운다. 걷기 기록(WALK#, STATS)은 InMemoryWalkLog가 따로 둔다. */
+  async removeAllForUser({ userId }) {
+    requireId('userId', userId);
+    let removed = 0;
+    for (const rows of [this.saved, this.recent]) {
+      for (const [key, row] of rows) {
+        if (row.userId === userId && rows.delete(key)) removed += 1;
+      }
+    }
+    return { removed };
+  }
+
   async getCounts({ userId }) {
     const count = (rows) => [...rows.values()].filter((row) => row.userId === userId).length;
     return { saved_courses_count: count(this.saved), recent_courses_count: count(this.recent) };

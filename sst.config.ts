@@ -151,6 +151,10 @@ export default $config({
             "ALLOW_USER_PASSWORD_AUTH",
             "ALLOW_REFRESH_TOKEN_AUTH",
           ],
+          // #59 · D12(P3 4절): 탈퇴 뒤에도 이미 발급된 access token은 API Gateway JWT Authorizer를 만료 전까지
+          // 통과한다(서명과 만료만 본다). 그 시간을 기본 60분에서 15분으로 줄인다. ID·refresh token은 기본값 그대로다.
+          accessTokenValidity: 15,
+          tokenValidityUnits: { accessToken: "minutes" },
         },
       },
     });
@@ -357,16 +361,25 @@ export default $config({
           actions: ["dynamodb:Query"],
           resources: [$interpolate`${dynamoDbArns.userTable}/index/EmailIndex`],
         },
-        // UserCourseStore.getCounts만
-        { actions: ["dynamodb:Query"], resources: [dynamoDbArns.userCourseTable] },
+        // UserCourseStore.getCounts, removeAllForUser(#59 탈퇴 1단계: 사용자 파티션 Query 후 배치 삭제)
+        {
+          actions: ["dynamodb:Query", "dynamodb:BatchWriteItem"],
+          resources: [dynamoDbArns.userCourseTable],
+        },
         // AuthTokenStore, PasswordCredentialStore
         {
           actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"],
           resources: [dynamoDbArns.authDataTable],
         },
-        // IdentityProvider: 공개 API(SignUp, InitiateAuth 등) 외에 관리자 API 두 개만
+        // IdentityProvider: 공개 API(SignUp, InitiateAuth 등) 외에 실제로 쓰는 관리자 API만
+        // (#59: 탈퇴 3단계 계정 차단의 AdminDisableUser, AdminUserGlobalSignOut)
         {
-          actions: ["cognito-idp:AdminConfirmSignUp", "cognito-idp:AdminUpdateUserAttributes"],
+          actions: [
+            "cognito-idp:AdminConfirmSignUp",
+            "cognito-idp:AdminUpdateUserAttributes",
+            "cognito-idp:AdminDisableUser",
+            "cognito-idp:AdminUserGlobalSignOut",
+          ],
           resources: [userPool.arn],
         },
       ],

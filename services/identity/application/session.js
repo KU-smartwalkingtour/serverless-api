@@ -1,8 +1,15 @@
 /**
  * #49 · P1 5절. 로그인·토큰 갱신·로그아웃.
- * 의존: IdentityProvider(authenticate, refresh, signOut), UserProfileStore(findByEmail).
+ * 의존: IdentityProvider(authenticate, refresh, signOut, disableUser, signOutEverywhere),
+ *       UserProfileStore(findByEmail, isWithdrawn).
+ *
+ * #59 · D12 로그인 보정: 공급자 로그인이 성공했는데 프로필이 탈퇴 상태면 탈퇴 3단계(계정 차단)가 끝나지 않은 것이다.
+ * 계정 차단을 다시 실행하고, 방금 발급된 토큰은 돌려주지 않고 로그인을 거부한다.
+ * 거부 응답은 차단이 끝난 계정의 로그인 실패(Cognito NotAuthorized)와 같다.
  */
 const { logger } = require('../../../src/utils/logger');
+const { ServerError, ERROR_CODES } = require('../../../src/utils/error');
+const { blockAccount } = require('./withdraw');
 const { loginSchema, refreshTokenSchema } = require('../../../src/utils/validation');
 const { requireValid, withIdentityErrors } = require('./identityErrors');
 
@@ -15,6 +22,13 @@ const makeLogin =
       const tokens = await identityProvider.authenticate({ email, password });
       // 프로필 동기화가 늦으면 이메일만 돌려준다(기존 동작).
       const account = await userProfileStore.findByEmail(email);
+      if (account && (await userProfileStore.isWithdrawn(account.id))) {
+        logger.warn('Login by withdrawn user: re-running account block', { userId: account.id });
+        await blockAccount(identityProvider, account.id);
+        throw new ServerError(ERROR_CODES.INVALID_CREDENTIALS, 401, {
+          message: '아이디 또는 비밀번호가 잘못되었습니다.',
+        });
+      }
       logger.info('User logged in via Cognito', { email });
       return {
         accessToken: tokens.accessToken,

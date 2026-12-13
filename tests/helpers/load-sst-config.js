@@ -26,6 +26,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
   const functions = {};
   const layers = {};
   const apis = {};
+  const userPoolClients = {};
   const layerOptions = {};
   const routes = [];
   const tables = {};
@@ -62,7 +63,8 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
           this.id = 'user-pool-id';
           this.arn = 'arn:aws:cognito-idp:ap-northeast-2:000000000000:userpool/user-pool-id';
         }
-        addClient() {
+        addClient(name, args) {
+          userPoolClients[name] = args; // #59: 토큰 유효기간 검사
           return { id: 'user-pool-client-id' };
         }
       },
@@ -149,7 +151,18 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
 
   const config = sandbox.module.exports.default;
   const outputs = await config.run();
-  return { config, layers, layerOptions, functions, routes, tables, buckets, outputs, apis };
+  return {
+    config,
+    layers,
+    layerOptions,
+    functions,
+    routes,
+    tables,
+    buckets,
+    outputs,
+    apis,
+    userPoolClients,
+  };
 }
 
 module.exports = { loadSstConfig };

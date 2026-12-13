@@ -1,6 +1,8 @@
 /**
  * #49. 테스트용 IdentityProvider. 사용자를 메모리에 두고 Cognito와 같은 사유로 실패한다.
  * failNext(method, error)로 다음 호출 한 번을 실패시킬 수 있다.
+ * #59: 비활성 계정은 Cognito처럼 로그인·토큰 재발급이 NotAuthorized(INVALID_CREDENTIALS)로 실패한다.
+ * signOutEverywhere 뒤에는 그전에 발급한 refresh token을 거부한다.
  */
 const { REASONS, IdentityProviderError } = require('../../ports/IdentityProvider');
 
@@ -31,10 +33,18 @@ class InMemoryIdentityProvider {
     return user;
   }
 
+  #refreshTokenOf(user) {
+    return user.session === 0 ? `refresh-${user.userId}` : `refresh-${user.userId}-${user.session}`;
+  }
+
+  #byUserId(userId) {
+    return [...this.users.values()].find((u) => u.userId === userId);
+  }
+
   #tokens(user) {
     return {
       accessToken: `access-${user.userId}`,
-      refreshToken: `refresh-${user.userId}`,
+      refreshToken: this.#refreshTokenOf(user),
       idToken: `id-${user.userId}`,
       expiresIn: 3600,
     };
@@ -45,7 +55,15 @@ class InMemoryIdentityProvider {
     if (this.users.has(email)) {
       throw new IdentityProviderError(REASONS.EMAIL_ALREADY_EXISTS, 'User already exists');
     }
-    const user = { userId: this.newUserId(email), email, password, nickname, confirmed: false };
+    const user = {
+      userId: this.newUserId(email),
+      email,
+      password,
+      nickname,
+      confirmed: false,
+      enabled: true,
+      session: 0,
+    };
     this.users.set(email, user);
     return { userId: user.userId };
   }
@@ -64,6 +82,9 @@ class InMemoryIdentityProvider {
         'Incorrect username or password.',
       );
     }
+    if (!user.enabled) {
+      throw new IdentityProviderError(REASONS.INVALID_CREDENTIALS, 'User is disabled.');
+    }
     if (!user.confirmed) {
       throw new IdentityProviderError(REASONS.USER_NOT_CONFIRMED, 'User is not confirmed.');
     }
@@ -72,9 +93,11 @@ class InMemoryIdentityProvider {
 
   async refresh(refreshToken) {
     this.#maybeFail('refresh');
-    const user = [...this.users.values()].find((u) => `refresh-${u.userId}` === refreshToken);
-    if (!user)
+    const user = [...this.users.values()].find((u) => this.#refreshTokenOf(u) === refreshToken);
+    if (!user || user.revoked?.has(refreshToken))
       throw new IdentityProviderError(REASONS.INVALID_CREDENTIALS, 'Invalid Refresh Token');
+    if (!user.enabled)
+      throw new IdentityProviderError(REASONS.INVALID_CREDENTIALS, 'User is disabled.');
     const { refreshToken: _rotated, ...tokens } = this.#tokens(user);
     return tokens;
   }
@@ -98,6 +121,21 @@ class InMemoryIdentityProvider {
     }
     user.password = newPassword;
     this.resetCodes.delete(email);
+  }
+
+  async disableUser(userId) {
+    this.#maybeFail('disableUser');
+    const user = this.#byUserId(userId);
+    if (user) user.enabled = false;
+  }
+
+  /** 지금까지 발급한 refresh token을 폐기한다. 다음 로그인은 새 refresh token을 받는다. */
+  async signOutEverywhere(userId) {
+    this.#maybeFail('signOutEverywhere');
+    const user = this.#byUserId(userId);
+    if (!user) return;
+    user.revoked = new Set([...(user.revoked ?? []), this.#refreshTokenOf(user)]);
+    user.session += 1;
   }
 }
 

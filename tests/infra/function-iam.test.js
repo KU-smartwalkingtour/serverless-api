@@ -221,7 +221,9 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
         extra: [],
         missing: [
           `cognito-idp:AdminConfirmSignUp ${USER_POOL_ARN}`,
+          `cognito-idp:AdminDisableUser ${USER_POOL_ARN}`,
           `cognito-idp:AdminUpdateUserAttributes ${USER_POOL_ARN}`,
+          `cognito-idp:AdminUserGlobalSignOut ${USER_POOL_ARN}`,
         ],
       });
     });
@@ -327,10 +329,13 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
       expect(JSON.stringify(fn().permissions)).not.toContain('s3:');
     });
 
-    test('USER_COURSE는 기본 테이블 Query(getCounts)만, GSI·쓰기는 없다', () => {
-      expect(actionsOn(fn(), table('userCourse'))).toEqual(['dynamodb:Query']);
+    test('USER_COURSE는 기본 테이블 Query(getCounts·탈퇴 정리)와 BatchWriteItem(#59 탈퇴 정리)만, GSI는 없다', () => {
+      expect(actionsOn(fn(), table('userCourse'))).toEqual([
+        'dynamodb:BatchWriteItem',
+        'dynamodb:Query',
+      ]);
       expect(actionsOn(fn(), table('userCourse'), { index: true })).toEqual([]);
-      for (const action of DYNAMO_WRITES)
+      for (const action of DYNAMO_WRITES.filter((a) => a !== 'dynamodb:BatchWriteItem'))
         expect(allows(fn(), action, table('userCourse'))).toBe(false);
     });
 
@@ -343,13 +348,18 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
       expect(actionsOn(fn(), table('authData'), { index: true })).toEqual([]);
     });
 
-    test('Cognito는 User Pool ARN의 AdminConfirmSignUp·AdminUpdateUserAttributes만', () => {
+    test('Cognito는 User Pool ARN의 관리자 API 4개만 (가입 확인 2개, #59 탈퇴 계정 차단 2개)', () => {
       const cognito = fn().permissions.filter(({ actions }) =>
         actions.some((a) => a.startsWith('cognito-idp:')),
       );
       expect(cognito).toEqual([
         {
-          actions: ['cognito-idp:AdminConfirmSignUp', 'cognito-idp:AdminUpdateUserAttributes'],
+          actions: [
+            'cognito-idp:AdminConfirmSignUp',
+            'cognito-idp:AdminUpdateUserAttributes',
+            'cognito-idp:AdminDisableUser',
+            'cognito-idp:AdminUserGlobalSignOut',
+          ],
           resources: [USER_POOL_ARN],
         },
       ]);
@@ -387,8 +397,8 @@ describe('유도 규칙의 근거도 코드와 맞는다', () => {
     }
   });
 
-  test('Identity는 UserCourseStore 중 getCounts만 부른다 (USER_COURSE 기본 테이블 Query만 필요)', () => {
-    expect(usedMethodsOf('identity', 'UserCourseStore')).toEqual(['getCounts']);
+  test('Identity는 UserCourseStore 중 getCounts와 removeAllForUser(#59)만 부른다', () => {
+    expect(usedMethodsOf('identity', 'UserCourseStore')).toEqual(['getCounts', 'removeAllForUser']);
   });
 
   test('CourseCatalog는 recordRecent를 returnRecord:false로만 불러 조건부 Update 경로만 따라간다 (#55)', () => {

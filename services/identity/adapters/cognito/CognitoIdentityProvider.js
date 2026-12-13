@@ -7,6 +7,8 @@ const {
   ConfirmForgotPasswordCommand,
   AdminConfirmSignUpCommand,
   AdminUpdateUserAttributesCommand,
+  AdminDisableUserCommand,
+  AdminUserGlobalSignOutCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 const { REASONS, IdentityProviderError } = require('../../ports/IdentityProvider');
 
@@ -116,6 +118,31 @@ class CognitoIdentityProvider {
         Password: newPassword,
       }),
     );
+  }
+
+  /**
+   * #59 · D12. Username에 sub(userId)를 넣는다. 이 풀은 email을 username 속성으로 쓰므로 실제 username이 sub다.
+   * AdminDisableUser는 이미 비활성인 계정에도 성공한다. 계정이 없으면 막을 것이 없으므로 성공으로 본다.
+   */
+  async disableUser(userId) {
+    await this.#ignoreMissingUser(
+      new AdminDisableUserCommand({ UserPoolId: this.userPoolId, Username: userId }),
+    );
+  }
+
+  async signOutEverywhere(userId) {
+    await this.#ignoreMissingUser(
+      new AdminUserGlobalSignOutCommand({ UserPoolId: this.userPoolId, Username: userId }),
+    );
+  }
+
+  async #ignoreMissingUser(command) {
+    try {
+      await this.#send(command);
+    } catch (err) {
+      if (err instanceof IdentityProviderError && err.reason === REASONS.USER_NOT_FOUND) return;
+      throw err;
+    }
   }
 }
 

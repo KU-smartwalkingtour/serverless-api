@@ -7,7 +7,7 @@
  *    거쳐 가져오거나, 조립 지점이 아닌 파일이 import하면 실패한다.
  * 4. 조립 지점마다 실제로 쓰는 포트만 허용한다. 목록은 함수별 IAM 정책과 같게 관리한다(보고서 7.3).
  * 5. UserCourseStore를 일부만 쓰는 서비스는 허용 메서드만 부른다(USER_COURSE_METHODS).
- *    Identity는 getCounts만(#53), CourseCatalog는 recordRecent만(#55 · D13) 쓴다.
+ *    Identity는 getCounts와 탈퇴 정리 removeAllForUser만(#53, #59 · D12), CourseCatalog는 recordRecent만(#55 · D13) 쓴다.
  * 6. 검사를 우회하는 동적 로드(require(변수), import(변수), module.require 등)를 금지한다.
  *
  * 소스는 TypeScript 파서(JS 모드)로 AST를 만들어 읽는다. 주석은 AST에 없고, 문자열 안의 글자는
@@ -50,7 +50,7 @@ const ASSEMBLY = {
   'services/user-activity/handler.js': {
     ports: ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
   },
-  // UserCourseStore는 getCounts만 쓴다(규칙 5).
+  // UserCourseStore는 getCounts와 removeAllForUser(#59 탈퇴 정리)만 쓴다(규칙 5).
   'services/identity/handler.js': {
     ports: ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore', 'PasswordCredentialStore'],
     services: ['identity'],
@@ -64,7 +64,7 @@ const ASSEMBLY = {
  * 함수별 IAM(USER_COURSE 권한)이 이 범위에 맞춰져 있다(tests/infra/function-iam.test.js).
  */
 const USER_COURSE_METHODS = {
-  identity: { name: 'Identity', methods: ['getCounts'] },
+  identity: { name: 'Identity', methods: ['getCounts', 'removeAllForUser'] },
   'course-catalog': { name: 'CourseCatalog', methods: ['recordRecent'] },
 };
 
