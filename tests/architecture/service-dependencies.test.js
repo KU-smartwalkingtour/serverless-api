@@ -1,0 +1,399 @@
+/**
+ * #50 (D7, P1 명세 6절): 의존성 린트와 서비스별 조립 가능 어댑터 목록 검사.
+ * 규칙은 ./dependency-rules.js. 기존 CI가 Jest를 실행하므로 워크플로는 바꾸지 않는다.
+ */
+const fs = require('fs');
+const path = require('path');
+const {
+  ROOT,
+  ASSEMBLY,
+  ADAPTER_IMPORT_EXCEPTIONS,
+  scanSource,
+  check,
+  scopeFiles,
+  makeContext,
+} = require('./dependency-rules');
+
+const DYNAMO = (name) => `data-access/adapters/dynamo/${name}`;
+const handlerWith = (...adapters) =>
+  adapters.map((a, i) => `const A${i} = require('${DYNAMO(a)}');`).join('\n');
+
+describe('저장소 전체', () => {
+  test('현재 코드는 규칙을 모두 지킨다', () => {
+    expect(check({ files: scopeFiles() })).toEqual([]);
+  });
+
+  test('조립 지점 목록의 파일이 모두 있다', () => {
+    const missing = Object.keys(ASSEMBLY).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+    expect(missing).toEqual([]);
+  });
+
+  test('예외로 둔 어댑터 import가 아직 실제로 있다 (불필요한 예외를 남기지 않는다)', () => {
+    const ctx = makeContext();
+    for (const [file, target] of ADAPTER_IMPORT_EXCEPTIONS)
+      expect(ctx.scan(file).specs.map((s) => ctx.resolve(file, s))).toContain(target);
+  });
+
+  test('검사 범위에 services 4개와 src/functions 조립 지점이 들어 있다', () => {
+    const files = scopeFiles();
+    for (const svc of ['course-catalog', 'user-activity', 'identity', 'safety-info'])
+      expect(files).toContain(`services/${svc}/handler.js`);
+    for (const fn of ['courses', 'user', 'auth', 'weather', 'medical'])
+      expect(files).toContain(`src/functions/${fn}/index.js`);
+  });
+});
+
+describe('import 읽기', () => {
+  test('주석과 문자열 안의 require는 import로 세지 않는다', () => {
+    const { specs, dynamic } = scanSource(`
+      // const axios = require('axios');
+      /* import { S3Client } from '@aws-sdk/client-s3'; require(x) */
+      const msg = "require('@aws-sdk/client-dynamodb')";
+      const tpl = \`import('axios')\`;
+      const re = /require\\('axios'\\)/;
+      const { a } = require('./real');
+    `);
+    expect(specs).toEqual(['./real']);
+    expect(dynamic).toEqual([]);
+  });
+
+  test('템플릿 리터럴 ${...} 안의 실제 require/import는 읽고, 글자일 뿐인 것은 무시한다', () => {
+    const { specs, dynamic } = scanSource(
+      "const a = `${require('axios')}`;\n" +
+        "const b = `x ${`${await import('@aws-sdk/client-s3')}`} y`;\n" +
+        "const c = `require('ignored') ${'import(\"ignored\")'}`;\n" +
+        'const d = `${require(name)}`;',
+    );
+    expect(specs).toEqual(['axios', '@aws-sdk/client-s3']);
+    expect(dynamic).toEqual(['require(비문자열)']);
+  });
+
+  test('require.resolve, 객체 키, 다른 객체의 require 속성은 로드가 아니다', () => {
+    const { specs, dynamic } = scanSource(
+      "require.resolve('./x'); const o = { require: 1 }; o.require; class A { require() {} }",
+    );
+    expect(specs).toEqual([]);
+    expect(dynamic).toEqual([]);
+  });
+
+  test('ES import, export from, 표현식 없는 템플릿 문자열도 읽는다', () => {
+    const { specs } = scanSource(`
+      import axios from 'axios';
+      import 'side-effect';
+      import { x,
+        y } from './multi';
+      export { z } from './re-export';
+      const c = require(\`@aws-sdk/client-s3\`);
+      const lazy = await import('./lazy');
+    `);
+    expect(specs).toEqual([
+      'axios',
+      'side-effect',
+      './multi',
+      './re-export',
+      '@aws-sdk/client-s3',
+      './lazy',
+    ]);
+  });
+
+  test.each([
+    ["require('data-access/adapters/dynamo/' + name)", 'require(비문자열)'],
+    ['require(`data-access/adapters/dynamo/${name}`)', 'require(비문자열)'],
+    ['const r = require; r("axios")', 'require 참조'],
+    ["const load = { require }; load.require('axios')", 'require 참조'],
+    ["module['require']('axios')", 'require'],
+    ['require()', 'require(비문자열)'],
+    ['await import(modName)', 'import(비문자열)'],
+    ["module.require('axios')", 'module.require'],
+    ["require('module').createRequire(__filename)('axios')", 'createRequire'],
+    ['eval("require(\'axios\')")', 'eval'],
+    ["new Function('return require')()", 'Function'],
+    ['process.mainModule.require("axios")', 'mainModule'],
+  ])('동적 로드 %s 를 잡는다', (src, kind) => {
+    expect(scanSource(src).dynamic).toContain(kind);
+  });
+});
+
+/** [설명, 가상 파일, 기대 위반 문구 일부] */
+const VIOLATIONS = [
+  [
+    '안전정보 핸들러가 코스 어댑터를 조립',
+    { 'services/safety-info/handler.js': handlerWith('DynamoSafetyCache', 'DynamoCourseStore') },
+    '조립 가능 목록 밖 어댑터: DynamoCourseStore (CourseStore)',
+  ],
+  [
+    '로그인 유스케이스가 AWS SDK를 직접 import',
+    {
+      'services/identity/application/login.js':
+        "const { CognitoIdentityProviderClient } = require('@aws-sdk/client-cognito-identity-provider');",
+    },
+    'domain·application은 @aws-sdk/client-cognito-identity-provider를 쓰지 않는다',
+  ],
+  [
+    'domain이 ES import로 axios 사용',
+    { 'services/course-catalog/domain/x.js': "import axios from 'axios';" },
+    'domain·application은 axios를 쓰지 않는다',
+  ],
+  [
+    'application이 다른 로컬 파일을 거쳐 S3 SDK에 닿음',
+    {
+      'src/utils/s3.js': "module.exports = require('@aws-sdk/client-s3');",
+      'services/course-catalog/application/gpx.js': "require('../../../src/utils/s3');",
+    },
+    '@aws-sdk/client-s3를 쓰지 않는다 (경유: src/utils/s3.js)',
+  ],
+  [
+    'application이 상대 경로로 Layer 어댑터 import',
+    {
+      'services/course-catalog/application/x.js':
+        "require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore');",
+    },
+    '순수 계층에서 구체 어댑터 import: layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore.js',
+  ],
+  [
+    'application이 data-access 경로로 Layer 어댑터 import',
+    { 'services/user-activity/application/x.js': `require('${DYNAMO('DynamoWalkLog')}');` },
+    '순수 계층에서 구체 어댑터 import',
+  ],
+  [
+    '핸들러가 아닌 서비스 파일이 어댑터를 조립',
+    {
+      'services/course-catalog/wiring.js': `const { DynamoCourseStore } = require('${DYNAMO('DynamoCourseStore')}');`,
+    },
+    '조립 지점(핸들러) 밖에서 구체 어댑터 import: layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore.js',
+  ],
+  [
+    '조립 지점 밖 서비스 파일이 AWS SDK import',
+    { 'services/user-activity/wiring.js': "require('@aws-sdk/lib-dynamodb');" },
+    '@aws-sdk/lib-dynamodb는 조립 지점이나 adapters/에서만 import한다',
+  ],
+  [
+    'application이 조립 지점을 import해 어댑터를 간접 사용',
+    { 'services/safety-info/application/x.js': "require('../providers');" },
+    '순수 계층에서 조립 지점 import: services/safety-info/providers.js',
+  ],
+  [
+    '핸들러가 다른 서비스의 조립 지점을 거쳐 목록 밖 포트 조립',
+    { 'services/user-activity/handler.js': "require('../safety-info/providers');" },
+    'services/safety-info/providers.js를 거쳐 목록 밖 포트·서비스 조립: SafetyCache, safety-info',
+  ],
+  [
+    '핸들러가 다른 서비스의 로컬 어댑터 import',
+    { 'services/user-activity/handler.js': "require('../safety-info/adapters/kma/KmaAdapter');" },
+    '다른 서비스(safety-info)의 어댑터 import',
+  ],
+  [
+    '포트를 알 수 없는 어댑터',
+    { 'services/identity/handler.js': handlerWith('DynamoFooStore') },
+    '포트를 알 수 없는 어댑터',
+  ],
+  [
+    'Identity가 UserCourseStore의 쓰기 메서드 호출',
+    {
+      'services/identity/application/x.js':
+        'module.exports = ({ userCourseStore }) => userCourseStore.save({ userId, courseId });',
+    },
+    'Identity는 UserCourseStore.save를 쓰지 않는다',
+  ],
+  [
+    'Identity가 UserCourseStore를 계산된 이름으로 접근',
+    {
+      'services/identity/application/x.js':
+        "module.exports = ({ userCourseStore }) => userCourseStore['listSaved']();",
+    },
+    'userCourseStore[...] 계산된 접근 금지',
+  ],
+  [
+    '기존 User 핸들러의 예외는 Identity 핸들러에 적용되지 않음',
+    { 'services/identity/handler.js': handlerWith('DynamoUserProfileStore', 'DynamoWalkLog') },
+    '조립 가능 목록 밖 어댑터: DynamoWalkLog (WalkLog)',
+  ],
+  [
+    'Identity 도메인 핸들러가 아직 쓰지 않는 토큰 저장소 조립',
+    {
+      'services/identity/handler.js': handlerWith('DynamoUserProfileStore', 'DynamoAuthTokenStore'),
+    },
+    '조립 가능 목록 밖 어댑터: DynamoAuthTokenStore (AuthTokenStore)',
+  ],
+  [
+    'user-activity 핸들러가 걷기 기록 외 저장소 조립',
+    { 'services/user-activity/handler.js': handlerWith('DynamoWalkLog', 'DynamoUserCourseStore') },
+    '조립 가능 목록 밖 어댑터: DynamoUserCourseStore (UserCourseStore)',
+  ],
+  [
+    '기존 Auth 핸들러가 비밀번호 저장소 조립 (비밀번호 변경은 User 핸들러)',
+    {
+      'src/functions/auth/index.js': handlerWith(
+        'DynamoUserProfileStore',
+        'DynamoPasswordCredentialStore',
+      ),
+    },
+    '조립 가능 목록 밖 어댑터: DynamoPasswordCredentialStore (PasswordCredentialStore)',
+  ],
+  [
+    '확정되지 않은 이름의 포트 어댑터',
+    { 'src/functions/user/index.js': handlerWith('DynamoPasswordStore') },
+    '포트를 알 수 없는 어댑터',
+  ],
+  [
+    '기존 Courses 핸들러가 프로필 어댑터 조립',
+    {
+      'src/functions/courses/index.js': handlerWith('DynamoCourseStore', 'DynamoUserProfileStore'),
+    },
+    '조립 가능 목록 밖 어댑터: DynamoUserProfileStore (UserProfileStore)',
+  ],
+  [
+    '목록에 없는 src/functions 핸들러가 어댑터 조립',
+    { 'src/functions/health/index.js': handlerWith('DynamoCourseStore') },
+    '조립 지점(핸들러) 밖에서 구체 어댑터 import',
+  ],
+  [
+    '핸들러의 동적 require로 목록 검사 우회',
+    {
+      'services/safety-info/handler.js':
+        "const name = 'DynamoCourseStore'; require('data-access/adapters/dynamo/' + name);",
+    },
+    '동적 로드 금지 (require(비문자열))',
+  ],
+  [
+    '어댑터가 다른 서비스의 어댑터 import',
+    {
+      'services/safety-info/adapters/x/X.js':
+        "require('../../../identity/adapters/cognito/CognitoIdentityProvider');",
+    },
+    '다른 위치의 어댑터 import',
+  ],
+  [
+    'Layer 포트가 SDK import',
+    { 'layers/data-access/nodejs/ports/X.js': "require('@aws-sdk/lib-dynamodb');" },
+    'domain·application은 @aws-sdk/lib-dynamodb를 쓰지 않는다',
+  ],
+];
+
+VIOLATIONS.push(
+  [
+    'domain이 템플릿 리터럴 안에서 axios require',
+    { 'services/course-catalog/domain/x.js': "module.exports = `${require('axios').name}`;" },
+    'domain·application은 axios를 쓰지 않는다',
+  ],
+  [
+    '핸들러가 src/utils의 재수출로 어댑터 조립 우회',
+    {
+      'src/utils/stores.js':
+        "module.exports = require('data-access/adapters/dynamo/DynamoCourseStore');",
+      'services/safety-info/handler.js': "const { DynamoCourseStore } = require('utils/stores');",
+    },
+    'services/safety-info/handler.js: 다른 파일을 거쳐 구체 어댑터 import 금지: layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore.js (경유: src/utils/stores.js)',
+  ],
+  [
+    '재수출 파일 자체도 조립 지점 밖 어댑터 import로 걸림',
+    {
+      'src/utils/stores.js':
+        "export { DynamoCourseStore } from 'data-access/adapters/dynamo/DynamoCourseStore';",
+    },
+    'src/utils/stores.js: 조립 지점(핸들러) 밖에서 구체 어댑터 import',
+  ],
+  [
+    '허용 포트라도 다른 파일을 거친 조립은 금지',
+    {
+      'services/course-catalog/stores.js':
+        "module.exports = require('../../layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore');",
+      'services/course-catalog/handler.js': "require('./stores');",
+    },
+    'services/course-catalog/handler.js: 다른 파일을 거쳐 구체 어댑터 import 금지',
+  ],
+  [
+    '핸들러가 중간 파일을 거쳐 다른 조립 지점 import',
+    {
+      'src/utils/providers.js': "module.exports = require('../../services/safety-info/providers');",
+      'src/functions/courses/index.js': "require('../../utils/providers');",
+    },
+    'src/functions/courses/index.js: 다른 파일을 거쳐 조립 지점 import 금지: services/safety-info/providers.js',
+  ],
+  [
+    'Identity가 UserCourseStore를 구조 분해해 쓰기 메서드 사용',
+    {
+      'services/identity/application/x.js':
+        'module.exports = ({ userCourseStore }) => { const { listSaved } = userCourseStore; return listSaved(); };',
+    },
+    'Identity는 UserCourseStore.listSaved를 쓰지 않는다',
+  ],
+);
+
+describe('위반 사례는 검사에 걸린다', () => {
+  test.each(VIOLATIONS)('%s', (_name, overlay, expected) => {
+    const result = check({ overlay });
+    expect(result.join('\n')).toContain(expected);
+  });
+});
+
+const ALLOWED = [
+  [
+    'Identity 핸들러가 프로필과 UserCourseStore(getCounts)를 조립',
+    {
+      'services/identity/handler.js': handlerWith(
+        'DynamoUserProfileStore',
+        'DynamoUserCourseStore',
+      ),
+      'services/identity/application/getProfile.js':
+        'module.exports = ({ userProfileStore, userCourseStore }) => async (id) => ({ ...(await userProfileStore.get(id)), ...(await userCourseStore.getCounts({ userId: id })) });',
+    },
+  ],
+  [
+    '기존 User 핸들러는 사용자 활동과 프로필·탈퇴·비밀번호 변경 포트를 함께 조립',
+    {
+      'src/functions/user/index.js': handlerWith(
+        'DynamoUserProfileStore',
+        'DynamoUserCourseStore',
+        'DynamoCourseStore',
+        'DynamoWalkLog',
+        'DynamoUserLocationStore',
+        'DynamoAuthTokenStore',
+        'DynamoPasswordCredentialStore',
+      ),
+    },
+  ],
+  [
+    '기존 Auth 핸들러가 프로필 저장소와 identity의 Cognito IdentityProvider 조립',
+    {
+      'src/functions/auth/index.js': `${handlerWith('DynamoUserProfileStore')}\nrequire('../../../services/identity/adapters/cognito/CognitoIdentityProvider');`,
+    },
+  ],
+  [
+    '기존 Courses 핸들러가 상대 경로로 CourseStore 조립',
+    {
+      'src/functions/courses/index.js':
+        "require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore');",
+    },
+  ],
+  [
+    'Weather 핸들러가 safety-info 조립 지점 사용',
+    { 'src/functions/weather/index.js': "require('../../../services/safety-info/providers');" },
+  ],
+  [
+    '도메인 Lambda 핸들러가 AWS SDK 클라이언트를 만들어 어댑터에 주입',
+    {
+      'services/course-catalog/handler.js': `require('@aws-sdk/lib-dynamodb');\n${handlerWith('DynamoCourseStore')}`,
+    },
+  ],
+  [
+    'application의 주석·문자열에 SDK 이름이 있어도 통과',
+    {
+      'services/user-activity/application/x.js':
+        "// require('@aws-sdk/client-dynamodb')\n/* import axios from 'axios' */\nconst hint = \"require('axios')\";\nconst { ServerError } = require('../../../src/utils/error');",
+    },
+  ],
+  [
+    'Layer 어댑터끼리 공용 코드와 포트 사용',
+    {
+      'layers/data-access/nodejs/adapters/dynamo/DynamoX.js':
+        "require('@aws-sdk/lib-dynamodb'); require('../../shared/errors'); require('../../ports/SafetyCache');",
+    },
+  ],
+];
+
+describe('허용 사례는 통과한다', () => {
+  test.each(ALLOWED)('%s', (_name, overlay) => {
+    expect(check({ overlay })).toEqual([]);
+  });
+});
