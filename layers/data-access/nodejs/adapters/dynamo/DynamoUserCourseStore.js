@@ -79,30 +79,25 @@ class DynamoUserCourseStore {
    * - 같거나 이른 시각은 조건 실패로 아무것도 바꾸지 않는다(순서 역전 방지).
    *   이때는 강한 일관성 단건 조회로 저장된 시각을 읽어 돌려준다.
    *   그 사이 행이 지워졌으면 같은 조건부 Update를 다시 시도한다.
+   *
+   * returnRecord:false(#55 · D13, 코스 상세·좌표 조회의 기록)는 저장된 시각을 돌려주지 않는다.
+   * 조건부 Update 한 번으로 끝나며 조건 실패여도 단건 조회(GetItem)를 하지 않는다.
+   * 결과는 { created, updated }다. 그래서 이 경로만 쓰는 함수는 USER_COURSE UpdateItem 권한만 있으면 된다.
    */
-  async recordRecent({ userId, courseId, viewedAt }) {
+  async recordRecent({ userId, courseId, viewedAt, returnRecord = true }) {
     requireId('userId', userId);
     requireId('courseId', courseId);
     viewedAt = requireTimestamp('viewedAt', viewedAt);
     const Key = { user_id: userId, sort_key: RECENT + courseId };
+    if (returnRecord === false) {
+      const { created, updated } = await this.#updateRecent(Key, courseId, viewedAt);
+      return { created, updated };
+    }
     for (let attempt = 0; attempt < RECORD_RECENT_ATTEMPTS; attempt += 1) {
-      try {
-        const { Attributes: old } = await this.client.send(
-          new UpdateCommand({
-            TableName: this.tableName,
-            Key,
-            UpdateExpression:
-              'SET course_id = :cid, viewed_at = if_not_exists(viewed_at, :at), updated_at = :at',
-            ConditionExpression:
-              'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
-            ExpressionAttributeValues: { ':cid': courseId, ':at': viewedAt },
-            ReturnValues: 'ALL_OLD',
-          }),
-        );
+      const { updated, old } = await this.#updateRecent(Key, courseId, viewedAt);
+      if (updated) {
         if (!old) return { created: true, viewed_at: viewedAt, updated_at: viewedAt };
         return { created: false, viewed_at: old.viewed_at ?? viewedAt, updated_at: viewedAt };
-      } catch (err) {
-        if (!isConditionFailed(err)) throw err;
       }
       const { Item } = await this.client.send(
         new GetCommand({ TableName: this.tableName, Key, ConsistentRead: true }),
@@ -116,6 +111,31 @@ class DynamoUserCourseStore {
       }
     }
     throw new StoreError(`recent ${userId}/${courseId}: 기록 결과를 확정하지 못했다`);
+  }
+
+  /**
+   * recordRecent의 조건부 Update 한 번. 조건 실패는 updated:false로 돌려주고 다른 오류는 그대로 던진다.
+   * old는 ALL_OLD 응답의 이전 행이다(없으면 새로 만든 행).
+   */
+  async #updateRecent(Key, courseId, viewedAt) {
+    try {
+      const { Attributes: old } = await this.client.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key,
+          UpdateExpression:
+            'SET course_id = :cid, viewed_at = if_not_exists(viewed_at, :at), updated_at = :at',
+          ConditionExpression:
+            'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
+          ExpressionAttributeValues: { ':cid': courseId, ':at': viewedAt },
+          ReturnValues: 'ALL_OLD',
+        }),
+      );
+      return { created: !old, updated: true, old };
+    } catch (err) {
+      if (!isConditionFailed(err)) throw err;
+      return { created: false, updated: false };
+    }
   }
 
   async removeRecent({ userId, courseId }) {

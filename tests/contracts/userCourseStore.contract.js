@@ -8,6 +8,8 @@
  *   recordRecent({ userId, courseId, viewedAt }) → { created, viewed_at, updated_at }
  *                                                사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영.
  *                                                viewed_at·updated_at은 호출 직후 저장된 행의 값이다(#49)
+ *   recordRecent({ ..., returnRecord: false })  → { created, updated }  (#55 · D13)
+ *                                                저장된 시각을 읽지 않는다. 같거나 이른 시각이면 둘 다 false다
  *   removeRecent({ userId, courseId })        → { removed }  remove와 같은 규칙으로 RECENT만 지운다
  *   created/removed는 조건부 쓰기의 실제 결과다. 같은 요청이 동시에 와도 하나만 true다.
  *   listSaved({ userId, limit?, cursor? })    → { items: [{ course_id, saved_at }], nextCursor? }
@@ -221,6 +223,72 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         await expect(store.listRecent({ userId: OTHER_USER })).resolves.toMatchObject({
           items: [{ course_id: 'c1', viewed_at: at(1), updated_at: at(1) }],
         });
+      });
+    });
+
+    describe('recordRecent (returnRecord: false, #55 · D13)', () => {
+      const quiet = (store, minute, userId = USER) =>
+        store.recordRecent({ userId, courseId: 'c1', viewedAt: at(minute), returnRecord: false });
+
+      test('최초 기록은 created·updated이고 viewedAt으로 행을 만든다', async () => {
+        const { store } = await setup();
+
+        await expect(quiet(store, 4)).resolves.toEqual({ created: true, updated: true });
+
+        await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
+          items: [{ course_id: 'c1', viewed_at: at(4), updated_at: at(4) }],
+        });
+      });
+
+      test('더 늦은 시각은 updated이고 최초 viewedAt을 유지한 채 updatedAt만 바꾼다', async () => {
+        const { store } = await setup();
+        await quiet(store, 1);
+
+        await expect(quiet(store, 6)).resolves.toEqual({ created: false, updated: true });
+
+        const { items } = await store.listRecent({ userId: USER });
+        expect(items).toEqual([{ course_id: 'c1', viewed_at: at(1), updated_at: at(6) }]);
+      });
+
+      test.each([
+        ['같은', 5],
+        ['더 이른', 2],
+      ])('%s 시각은 아무것도 바꾸지 않고 created·updated 모두 false다', async (_, minute) => {
+        const { store } = await setup();
+        await quiet(store, 5);
+
+        await expect(quiet(store, minute)).resolves.toEqual({ created: false, updated: false });
+
+        const { items } = await store.listRecent({ userId: USER });
+        expect(items).toEqual([{ course_id: 'c1', viewed_at: at(5), updated_at: at(5) }]);
+      });
+
+      test('기본 기록과 같은 행을 쓴다: 이어서 기본 기록을 부르면 저장된 시각을 돌려준다', async () => {
+        const { store } = await setup();
+        await quiet(store, 3);
+        await quiet(store, 8);
+
+        await expect(
+          store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(7) }),
+        ).resolves.toEqual({ created: false, viewed_at: at(3), updated_at: at(8) });
+        expect(await store.getCounts({ userId: USER })).toEqual({
+          saved_courses_count: 0,
+          recent_courses_count: 1,
+        });
+      });
+
+      test('입력이 잘못되면 ValidationError이고 아무것도 쓰지 않는다', async () => {
+        const { store } = await setup();
+
+        await expect(
+          store.recordRecent({
+            userId: USER,
+            courseId: 'c1',
+            viewedAt: 'not-a-date',
+            returnRecord: false,
+          }),
+        ).rejects.toMatchObject(ERROR);
+        expect((await store.getCounts({ userId: USER })).recent_courses_count).toBe(0);
       });
     });
 

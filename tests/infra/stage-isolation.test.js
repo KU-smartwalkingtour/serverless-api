@@ -17,7 +17,10 @@ const TABLE_NAMES = {
 };
 /** #53(D3): 기존 5개 Lambda는 지웠다. 도메인 Lambda 4개가 받는 운영 원본 테이블(환경 변수 이름 → outputs.tables 키). */
 const DOMAIN_TABLES = {
-  CourseCatalogFunction: { COURSE_DATA_TABLE_NAME: 'courseData' },
+  CourseCatalogFunction: {
+    COURSE_DATA_TABLE_NAME: 'courseData',
+    USER_COURSE_TABLE_NAME: 'userCourse', // #55 · D13: 최근 본 코스 기록
+  },
   UserActivityFunction: {
     COURSE_DATA_TABLE_NAME: 'courseData',
     USER_COURSE_TABLE_NAME: 'userCourse',

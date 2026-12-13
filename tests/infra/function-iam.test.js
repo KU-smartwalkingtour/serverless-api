@@ -16,6 +16,8 @@ const {
   analyzeAdapter,
   awsAdaptersOf,
   usedMethodsOf,
+  effectiveMethodsOf,
+  METHOD_VARIANTS,
   wiredTablesOf,
   requiredEnvOf,
   requiredGrantsOf,
@@ -241,14 +243,27 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
       expect(allows(fn(), action, `${table('courseData')}/index/any`)).toBe(false);
     });
 
-    test('USER_TABLE·USER_COURSE·AUTH_DATA·SAFETY_CACHE·Cognito 권한이 없다', () => {
-      for (const key of ['user', 'userCourse', 'authData', 'safetyCache'])
+    test('USER_TABLE·AUTH_DATA·SAFETY_CACHE·Cognito 권한이 없다', () => {
+      for (const key of ['user', 'authData', 'safetyCache'])
         for (const action of DYNAMO_ALL) {
           expect(allows(fn(), action, table(key))).toBe(false);
           expect(allows(fn(), action, `${table(key)}/index/any`)).toBe(false);
         }
       expect(JSON.stringify(fn().permissions)).not.toContain('cognito-idp');
-      expect(fn().environment).not.toHaveProperty('USER_COURSE_TABLE_NAME'); // 최근 본 코스 기록은 #55 범위
+    });
+
+    test('USER_COURSE는 기본 테이블 UpdateItem 단독이다 (#55, D13: recordRecent returnRecord:false)', () => {
+      expect(actionsOn(fn(), table('userCourse'))).toEqual(['dynamodb:UpdateItem']);
+      expect(actionsOn(fn(), table('userCourse'), { index: true })).toEqual([]);
+      for (const action of DYNAMO_ALL.filter((a) => a !== 'dynamodb:UpdateItem')) {
+        expect(allows(fn(), action, table('userCourse'))).toBe(false);
+        expect(allows(fn(), action, `${table('userCourse')}/index/any`)).toBe(false);
+      }
+      expect(fn().permissions).toContainEqual({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [table('userCourse')],
+      });
+      expect(fn().environment.USER_COURSE_TABLE_NAME).toBe(config.outputs.tables.userCourse);
     });
   });
 
@@ -372,6 +387,33 @@ describe('유도 규칙의 근거도 코드와 맞는다', () => {
 
   test('Identity는 UserCourseStore 중 getCounts만 부른다 (USER_COURSE 기본 테이블 Query만 필요)', () => {
     expect(usedMethodsOf('identity', 'UserCourseStore')).toEqual(['getCounts']);
+  });
+
+  test('CourseCatalog는 recordRecent를 returnRecord:false로만 불러 조건부 Update 경로만 따라간다 (#55)', () => {
+    expect(usedMethodsOf('course-catalog', 'UserCourseStore')).toEqual(['recordRecent']);
+    expect(effectiveMethodsOf('course-catalog', 'UserCourseStore')).toEqual(['#updateRecent']);
+    // UserActivity(PUT recent-courses)는 기본 호출이라 전체 경로(UpdateItem + GetItem)다.
+    expect(effectiveMethodsOf('user-activity', 'UserCourseStore')).toContain('recordRecent');
+  });
+
+  test('METHOD_VARIANTS의 경로 메서드는 어댑터에 있고, 그 Command는 원래 메서드의 부분집합이다', () => {
+    for (const [port, variants] of Object.entries(METHOD_VARIANTS)) {
+      const { methods } = analyzeAdapter(
+        `layers/data-access/nodejs/adapters/dynamo/Dynamo${port}.js`,
+      );
+      for (const [method, { method: narrowed }] of Object.entries(variants)) {
+        expect(methods[narrowed]?.length).toBeGreaterThan(0);
+        for (const command of methods[narrowed]) expect(methods[method]).toContainEqual(command);
+      }
+    }
+    const { methods } = analyzeAdapter(
+      'layers/data-access/nodejs/adapters/dynamo/DynamoUserCourseStore.js',
+    );
+    expect(methods['#updateRecent']).toEqual([{ command: 'UpdateCommand', indexes: null }]);
+    expect(methods.recordRecent.map(({ command }) => command).sort()).toEqual([
+      'GetCommand',
+      'UpdateCommand',
+    ]);
   });
 
   test('어댑터 메서드의 Command는 this 호출을 따라가 읽는다', () => {

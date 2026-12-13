@@ -36,7 +36,7 @@ describe('저장소 전체', () => {
 
   // #52(D1): 허용 목록이 실제 조립보다 넓으면 함수별 IAM(SR2)과 어긋나므로, 도메인 핸들러 4개는 정확히 같아야 한다.
   test.each([
-    ['services/course-catalog/handler.js', ['CourseStore', 'GpxStore']],
+    ['services/course-catalog/handler.js', ['CourseStore', 'GpxStore', 'UserCourseStore']],
     [
       'services/user-activity/handler.js',
       ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
@@ -289,15 +289,36 @@ const VIOLATIONS = [
     },
     '다른 서비스(identity)의 어댑터 import',
   ],
-  [
-    'course-catalog 핸들러가 UserCourseStore 조립 (최근 본 코스 기록은 #55 범위)',
+  // #55 · D13: CourseCatalog는 UserCourseStore 중 recordRecent만 부른다(Identity의 getCounts 제한과 대칭).
+  ...['save', 'remove', 'removeRecent', 'listSaved', 'listRecent', 'getCounts'].map((method) => [
+    `CourseCatalog가 UserCourseStore.${method} 호출`,
     {
-      'services/course-catalog/handler.js': handlerWith(
-        'DynamoCourseStore',
-        'DynamoUserCourseStore',
-      ),
+      'services/course-catalog/application/x.js': `module.exports = ({ userCourseStore }) => userCourseStore.${method}({ userId: 'u' });`,
     },
-    '조립 가능 목록 밖 어댑터: DynamoUserCourseStore (UserCourseStore)',
+    `CourseCatalog는 UserCourseStore.${method}를 쓰지 않는다 (recordRecent만 허용)`,
+  ]),
+  [
+    'CourseCatalog가 UserCourseStore를 계산된 이름으로 접근',
+    {
+      'services/course-catalog/application/x.js':
+        "module.exports = ({ userCourseStore }) => userCourseStore['recordRecent']({});",
+    },
+    'userCourseStore[...] 계산된 접근 금지',
+  ],
+  [
+    'CourseCatalog가 UserCourseStore를 구조 분해해 목록 메서드 사용',
+    {
+      'services/course-catalog/application/x.js':
+        'module.exports = ({ userCourseStore }) => { const { listRecent } = userCourseStore; return listRecent(); };',
+    },
+    'CourseCatalog는 UserCourseStore.listRecent를 쓰지 않는다',
+  ],
+  [
+    'CourseCatalog 핸들러가 UserCourseStore 쓰기 메서드 호출',
+    {
+      'services/course-catalog/handler.js': `${handlerWith('DynamoUserCourseStore')}\nconst userCourseStore = new A0.DynamoUserCourseStore({}); userCourseStore.save({});`,
+    },
+    'CourseCatalog는 UserCourseStore.save를 쓰지 않는다',
   ],
   [
     'course-catalog 핸들러가 걷기 기록 저장소 조립',
@@ -459,6 +480,17 @@ const ALLOWED = [
     {
       'services/course-catalog/handler.js':
         "require('data-access/adapters/dynamo/DynamoCourseStore'); require('data-access/adapters/s3/S3GpxStore');",
+    },
+  ],
+  [
+    'course-catalog 핸들러가 CourseStore·GpxStore·UserCourseStore(recordRecent) 조립 (#55)',
+    {
+      'services/course-catalog/handler.js': handlerWith(
+        'DynamoCourseStore',
+        'DynamoUserCourseStore',
+      ),
+      'services/course-catalog/application/x.js':
+        "module.exports = ({ userCourseStore }) => userCourseStore.recordRecent({ userId: 'u', courseId: 'c', viewedAt: 't', returnRecord: false });",
     },
   ],
   [

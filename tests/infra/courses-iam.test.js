@@ -1,6 +1,7 @@
 /**
  * #38 (F3, QR2.3) → #53 (D3): 코스 조회 Lambda(CourseCatalogFunction)가 COURSE_DATA에 쓰지 못하는지
  * sst.config.ts에서 확인한다. 기존 CoursesFunction은 #53에서 지웠다.
+ * #55 (D13): 최근 본 코스 기록을 위해 USER_COURSE에는 조건부 UpdateItem만 허용한다.
  *
  * - sst.config.ts를 AWS 없이 평가해 함수에 붙는 IAM 문(statement)을 읽는다.
  * - 배포 후 실제 AccessDenied 확인은 이 테스트로 대신할 수 없다(PR 본문 참고).
@@ -68,15 +69,30 @@ describe.each([
     expect(allows(statements, 'dynamodb:Query', `${courseData}/index/any`)).toBe(false);
   });
 
-  test.each(['USER_TABLE', 'USER_COURSE_TABLE', 'AUTH_DATA_TABLE'])(
-    '%s 에는 어떤 DynamoDB 권한도 없다',
-    (name) => {
-      for (const action of ['dynamodb:GetItem', 'dynamodb:Query', ...WRITE_ACTIONS]) {
-        expect(allows(statements, action, table(name))).toBe(false);
-        expect(allows(statements, action, `${table(name)}/index/any`)).toBe(false);
-      }
-    },
-  );
+  test('USER_COURSE는 기본 테이블 UpdateItem만 허용하고 다른 작업·GSI는 없다 (#55, D13)', () => {
+    const userCourse = table('USER_COURSE_TABLE');
+    expect(allows(statements, 'dynamodb:UpdateItem', userCourse)).toBe(true);
+    for (const action of [
+      'dynamodb:GetItem',
+      'dynamodb:BatchGetItem',
+      'dynamodb:Query',
+      'dynamodb:Scan',
+      ...WRITE_ACTIONS.filter((a) => a !== 'dynamodb:UpdateItem'),
+    ])
+      expect(allows(statements, action, userCourse)).toBe(false);
+    for (const action of ['dynamodb:Query', 'dynamodb:UpdateItem'])
+      expect(allows(statements, action, `${userCourse}/index/any`)).toBe(false);
+    expect(functions.CourseCatalogFunction.environment.USER_COURSE_TABLE_NAME).toBe(
+      `${prefix}USER_COURSE_TABLE`,
+    );
+  });
+
+  test.each(['USER_TABLE', 'AUTH_DATA_TABLE'])('%s 에는 어떤 DynamoDB 권한도 없다', (name) => {
+    for (const action of ['dynamodb:GetItem', 'dynamodb:Query', ...WRITE_ACTIONS]) {
+      expect(allows(statements, action, table(name))).toBe(false);
+      expect(allows(statements, action, `${table(name)}/index/any`)).toBe(false);
+    }
+  });
 
   test('SAFETY_CACHE·Cognito 권한이 없고 S3는 GPX 객체 읽기만 있다', () => {
     const json = JSON.stringify(statements);

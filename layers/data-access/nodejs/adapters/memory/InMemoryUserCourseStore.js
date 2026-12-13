@@ -49,7 +49,7 @@ class InMemoryUserCourseStore {
     return { removed: this.saved.delete(keyOf(userId, courseId)) };
   }
 
-  async recordRecent({ userId, courseId, viewedAt }) {
+  async recordRecent({ userId, courseId, viewedAt, returnRecord = true }) {
     requireId('userId', userId);
     requireId('courseId', courseId);
     viewedAt = requireTimestamp('viewedAt', viewedAt);
@@ -57,10 +57,14 @@ class InMemoryUserCourseStore {
     const existing = this.recent.get(key);
     if (!existing) {
       this.recent.set(key, { userId, courseId, viewedAt, updatedAt: viewedAt });
+      if (returnRecord === false) return { created: true, updated: true };
       return { created: true, viewed_at: viewedAt, updated_at: viewedAt };
     }
     // 뒤늦게 도착한 과거 시각은 무시한다(순서 역전 방지).
-    if (viewedAt > existing.updatedAt) existing.updatedAt = viewedAt;
+    const updated = viewedAt > existing.updatedAt;
+    if (updated) existing.updatedAt = viewedAt;
+    // returnRecord:false는 DynamoDB 구현처럼 저장된 시각을 돌려주지 않는다(#55).
+    if (returnRecord === false) return { created: false, updated };
     return { created: false, viewed_at: existing.viewedAt, updated_at: existing.updatedAt };
   }
 

@@ -6,7 +6,8 @@
  * 3. 구체 어댑터는 조립 지점(ASSEMBLY)이 직접 import한다. src/utils 같은 다른 파일의 재수출을
  *    거쳐 가져오거나, 조립 지점이 아닌 파일이 import하면 실패한다.
  * 4. 조립 지점마다 실제로 쓰는 포트만 허용한다. 목록은 함수별 IAM 정책과 같게 관리한다(보고서 7.3).
- * 5. Identity는 UserCourseStore 중 getCounts만 쓴다.
+ * 5. UserCourseStore를 일부만 쓰는 서비스는 허용 메서드만 부른다(USER_COURSE_METHODS).
+ *    Identity는 getCounts만(#53), CourseCatalog는 recordRecent만(#55 · D13) 쓴다.
  * 6. 검사를 우회하는 동적 로드(require(변수), import(변수), module.require 등)를 금지한다.
  *
  * 소스는 TypeScript 파서(JS 모드)로 AST를 만들어 읽는다. 주석은 AST에 없고, 문자열 안의 글자는
@@ -44,7 +45,8 @@ const ADAPTER_PREFIX = /^(Dynamo|InMemory|S3|Cognito)/;
  * tests/infra/function-iam.test.js가 이 목록에서 유도한 함수별 IAM·환경 변수를 sst.config.ts와 대조한다.
  */
 const ASSEMBLY = {
-  'services/course-catalog/handler.js': { ports: ['CourseStore', 'GpxStore'] },
+  // UserCourseStore는 recordRecent만 쓴다(규칙 5, #55).
+  'services/course-catalog/handler.js': { ports: ['CourseStore', 'GpxStore', 'UserCourseStore'] },
   'services/user-activity/handler.js': {
     ports: ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
   },
@@ -55,6 +57,15 @@ const ASSEMBLY = {
   },
   'services/safety-info/handler.js': { ports: ['SafetyCache'], services: ['safety-info'] },
   'services/safety-info/providers.js': { ports: ['SafetyCache'], services: ['safety-info'] },
+};
+
+/**
+ * 규칙 5: 서비스 → UserCourseStore 중 부를 수 있는 메서드. 목록에 없는 서비스는 제한하지 않는다.
+ * 함수별 IAM(USER_COURSE 권한)이 이 범위에 맞춰져 있다(tests/infra/function-iam.test.js).
+ */
+const USER_COURSE_METHODS = {
+  identity: { name: 'Identity', methods: ['getCounts'] },
+  'course-catalog': { name: 'CourseCatalog', methods: ['recordRecent'] },
 };
 
 /** 조립 지점이 아닌데 어댑터를 import하는 기존 예외(순수 함수만 사용). [파일, 어댑터] */
@@ -262,11 +273,15 @@ function checkFile(ctx, file) {
   }
 
   // 규칙 5
-  if (serviceOf(file) === 'identity')
+  const limit = USER_COURSE_METHODS[serviceOf(file)];
+  if (limit)
     for (const { object, member } of members) {
-      if (!/usercourse/i.test(object ?? '') || member === 'getCounts') continue;
+      if (!/usercourse/i.test(object ?? '') || limit.methods.includes(member)) continue;
       if (member === null) add(`${object}[...] 계산된 접근 금지`);
-      else add(`Identity는 UserCourseStore.${member}를 쓰지 않는다 (getCounts만 허용)`);
+      else
+        add(
+          `${limit.name}는 UserCourseStore.${member}를 쓰지 않는다 (${limit.methods.join(', ')}만 허용)`,
+        );
     }
 
   return errors;
@@ -294,6 +309,7 @@ module.exports = {
   ROOT,
   ASSEMBLY,
   ADAPTER_IMPORT_EXCEPTIONS,
+  USER_COURSE_METHODS,
   scanSource,
   check,
   scopeFiles,

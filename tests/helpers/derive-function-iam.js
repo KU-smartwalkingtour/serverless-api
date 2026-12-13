@@ -5,6 +5,7 @@
  * 유도 순서(모두 AST로 읽고 AWS·SST는 부르지 않는다):
  * 1. 서비스의 조립 지점(ASSEMBLY 중 services/<svc>/)이 직접 import하는 구체 어댑터를 찾는다.
  * 2. 서비스 코드에서 포트 객체(courseStore.findById 등)로 실제 호출하는 메서드를 모은다.
+ *    호출 옵션에 따라 어댑터가 일부 경로만 쓰는 메서드(METHOD_VARIANTS)는 그 경로의 메서드로 바꿔 따라간다.
  * 3. 어댑터의 각 메서드가 만드는 SDK Command(this.#private 호출을 따라감)와 IndexName을 읽는다.
  * 4. Command → IAM 작업, 포트 → 자원(테이블·GSI·버킷·User Pool)으로 바꾼다.
  * 5. 조립 지점이 읽는 TABLES.<X>와 env.<X>로 필요한 환경 변수를 정한다.
@@ -47,6 +48,18 @@ const TABLES_KEY = {
 /** 포트 객체를 코드에서 부르는 이름(기본은 첫 글자 소문자). */
 const PORT_OBJECTS = { SafetyCache: ['safetyCache', 'cache'] };
 const objectsOf = (port) => PORT_OBJECTS[port] ?? [port[0].toLowerCase() + port.slice(1)];
+
+/**
+ * 호출 옵션에 따라 어댑터 안에서 일부 경로만 실행하는 메서드. 포트 → 메서드 → { 옵션 이름, 값, 따라갈 어댑터 메서드 }.
+ * 모든 호출 지점이 첫 인자 객체 리터럴에 그 옵션을 정적으로 같은 값으로 넘길 때만 그 경로로 유도한다.
+ * 옵션을 빼거나 값이 다르거나 정적으로 정할 수 없으면(전개, 변수) 메서드 전체 경로로 본다.
+ * #55 · D13: recordRecent({ ..., returnRecord: false })는 조건부 UpdateItem(#updateRecent)만 쓴다(GetItem 없음).
+ */
+const METHOD_VARIANTS = {
+  UserCourseStore: {
+    recordRecent: { option: 'returnRecord', value: false, method: '#updateRecent' },
+  },
+};
 
 const DYNAMO_ACTIONS = {
   GetCommand: 'GetItem',
@@ -192,6 +205,63 @@ function usedMethodsOf(svc, port) {
   return [...used].sort();
 }
 
+/** 첫 인자 객체 리터럴의 option 값. 정적으로 정할 수 없거나 없으면 undefined. */
+function staticOptionOf(call, option) {
+  const arg = call.arguments[0];
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return undefined;
+  if (arg.properties.some((p) => ts.isSpreadAssignment(p))) return undefined;
+  const prop = arg.properties.find(
+    (p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === option,
+  );
+  const init = prop?.initializer;
+  if (!init) return undefined;
+  if (init.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (init.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (ts.isStringLiteral(init) || ts.isNumericLiteral(init)) return init.text;
+  return undefined;
+}
+
+/**
+ * 권한을 유도할 때 따라갈 어댑터 메서드. usedMethodsOf와 같되, METHOD_VARIANTS의 메서드는
+ * 모든 접근이 옵션을 정적으로 넘기는 호출일 때만 그 경로 메서드(예: #updateRecent)로 바꾼다.
+ */
+function effectiveMethodsOf(svc, port) {
+  const names = objectsOf(port);
+  const variants = METHOD_VARIANTS[port] ?? {};
+  const used = new Set(usedMethodsOf(svc, port));
+  for (const [method, { option, value, method: narrowed }] of Object.entries(variants)) {
+    if (!used.has(method)) continue;
+    let accesses = 0;
+    let matching = 0;
+    for (const file of listJs(`services/${svc}`)) {
+      const visit = (node) => {
+        if (
+          ts.isPropertyAccessExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          names.includes(node.expression.text) &&
+          node.name.text === method
+        ) {
+          accesses += 1;
+          const call = node.parent;
+          if (
+            ts.isCallExpression(call) &&
+            call.expression === node &&
+            staticOptionOf(call, option) === value
+          )
+            matching += 1;
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(parse(file));
+    }
+    if (accesses > 0 && accesses === matching) {
+      used.delete(method);
+      used.add(narrowed);
+    }
+  }
+  return [...used].sort();
+}
+
 /** 조립 코드의 new <Adapter>({ tableName: TABLES.X }) → { Adapter: outputs.tables 키 } */
 function wiredTablesOf(svc) {
   const wired = {};
@@ -242,7 +312,7 @@ function requiredGrantsOf(svc, arns) {
     const res = PORT_RESOURCES[port];
     if (!res) throw new Error(`${file}: PORT_RESOURCES에 ${port}가 없다`);
     const { methods } = analyzeAdapter(file);
-    const used = usedMethodsOf(svc, port);
+    const used = effectiveMethodsOf(svc, port);
     for (const method of used) {
       if (!methods[method]) throw new Error(`${svc}: ${port}.${method}가 ${file}에 없다`);
       for (const { command, indexes } of methods[method]) {
@@ -294,9 +364,11 @@ const diff = (declared, required) => ({
 
 module.exports = {
   PORT_RESOURCES,
+  METHOD_VARIANTS,
   analyzeAdapter,
   awsAdaptersOf,
   usedMethodsOf,
+  effectiveMethodsOf,
   wiredTablesOf,
   requiredEnvOf,
   requiredGrantsOf,
