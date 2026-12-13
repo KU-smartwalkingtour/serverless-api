@@ -10,6 +10,12 @@ yarn install --frozen-lockfile
 yarn test --ci
 ```
 
+`yarn install`이 끝나면 `postinstall`이 `node_modules/data-access`를 `layers/data-access/nodejs`에 연결한다. Windows에서는 관리자 권한 없이 junction으로 만든다. Jest와 `sst dev`는 이 링크로 `data-access/...`를 찾으므로, 링크가 없으면 `sst dev`에서 Store를 쓰는 경로(예: `POST /auth/register`)가 모듈을 찾지 못해 500을 돌려준다. 아래 명령이 `True`인지 확인하고, `False`이거나 링크 대신 복사본 폴더가 있으면 저장소 루트에서 `node scripts/link-local-modules.js`를 실행해 다시 만든다. 기존 링크나 복사본은 이 스크립트가 교체하므로 `Remove-Item -Recurse`로 직접 지우지 않는다. [링크 스크립트](../scripts/link-local-modules.js) · [#141](https://github.com/KU-smartwalkingtour/serverless-api/issues/141)
+
+```powershell
+Test-Path node_modules\data-access\ports\index.js
+```
+
 ### AI 에이전트와 함께 온보딩하기
 
 AI 에이전트는 팀원이 사용하는 셸에 맞춰 아래 단계를 순서대로 안내한다. 로컬 도구·의존성·테스트를 확인하고, 팀원이 직접 실행하는 단계는 결과를 받아 다음 단계로 이어 간다. 비밀값과 AWS 작업은 팀원이 로컬에서 처리한다. [팀 작업 규칙](../AGENTS.md)
