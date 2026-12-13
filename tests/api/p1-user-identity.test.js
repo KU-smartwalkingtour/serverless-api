@@ -24,6 +24,7 @@ const {
   AdminDisableUserCommand,
   AdminUserGlobalSignOutCommand,
   InitiateAuthCommand,
+  GetUserCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 
 const identity = require('../../services/identity/handler');
@@ -388,51 +389,34 @@ describe('POST /auth/register', () => {
   const route = 'POST /auth/register';
   const body = { email: USER_EMAIL, password: 'password-1234', nickname: '산책러' };
 
-  test('201: 자동 확인이 실패해도 가입을 계속하고 기본 설정의 프로필을 조건부로 만든다', async () => {
+  // #58 · D11: 프로필은 가입 확인 트리거(services/identity-post-confirmation)가 만든다. 가입 API는 쓰지 않는다.
+  test('201: 자동 확인이 실패해도 가입을 계속하고, 가입 API는 프로필을 쓰지 않는다 (#58)', async () => {
     cognitoMock.on(SignUpCommand).resolves({ UserSub: COGNITO_SUB });
     cognitoMock.on(AdminConfirmSignUpCommand).rejects(new Error('관리자 확인 실패'));
-    ddbMock.on(PutCommand, { TableName: TABLES.USER }).resolves({});
 
     const res = await invoke(identity.handler, route, { userId: null, body });
 
     expect(res.statusCode).toBe(201);
     expect(cognitoMock.commandCalls(AdminUpdateUserAttributesCommand)).toHaveLength(0);
-    expect(inputs(PutCommand)).toEqual([
-      {
-        TableName: TABLES.USER,
-        Item: {
-          user_id: COGNITO_SUB,
-          sort_key: 'USER_INFO_ITEM',
-          email: USER_EMAIL,
-          nickname: '산책러',
-          is_active: true,
-          created_at: NOW,
-          updated_at: NOW,
-          deleted_at: null,
-          language: 'ko',
-          distance_unit: 'km',
-          is_dark_mode_enabled: false,
-          allow_location_storage: false,
-        },
-        ConditionExpression: 'attribute_not_exists(user_id)',
-      },
-    ]);
+    expect(inputs(PutCommand)).toEqual([]);
   });
 
-  test('500: 프로필 저장 실패는 기존처럼 UNEXPECTED_ERROR와 originalError로 응답한다', async () => {
+  test('201: 가입 확인 트리거가 실패해도(Cognito가 확인 호출을 실패로 돌려줌) 가입은 201이다 (#58, #70 실측)', async () => {
     cognitoMock.on(SignUpCommand).resolves({ UserSub: COGNITO_SUB });
-    cognitoMock.on(AdminConfirmSignUpCommand).resolves({});
-    cognitoMock.on(AdminUpdateUserAttributesCommand).resolves({});
-    ddbMock.on(PutCommand).rejects(new Error('저장 실패'));
+    cognitoMock
+      .on(AdminConfirmSignUpCommand)
+      .rejects(
+        awsError(
+          'UserLambdaValidationException',
+          'PostConfirmation failed with error profile write failed.',
+        ),
+      );
 
     const res = await invoke(identity.handler, route, { userId: null, body });
 
-    expect(res.statusCode).toBe(500);
-    expect(res.body.error).toEqual({
-      code: 'UNEXPECTED_ERROR',
-      message: '예상치 못한 오류가 발생했습니다.',
-      details: { originalError: '저장 실패' },
-    });
+    expect(res.statusCode).toBe(201);
+    expect(res.body.user).toEqual({ id: COGNITO_SUB, email: USER_EMAIL, nickname: '산책러' });
+    expect(inputs(PutCommand)).toEqual([]);
   });
 
   test('409: 이미 있는 이메일은 Cognito 오류를 기존 코드로 바꾸고 프로필을 쓰지 않는다', async () => {
@@ -458,5 +442,122 @@ describe('POST /auth/login', () => {
     });
     expect(res).toMatchObject({ statusCode: 200, body: { user: { email: USER_EMAIL } } });
     expect(res.body.user).toEqual({ email: USER_EMAIL });
+  });
+});
+
+describe('#58 · D11 프로필 보정 경로 (가입 확인 트리거가 실패한 계정)', () => {
+  const profileRow = {
+    user_id: COGNITO_SUB,
+    sort_key: 'USER_INFO_ITEM',
+    email: USER_EMAIL,
+    nickname: '산책러',
+    is_active: true,
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    language: 'ko',
+    distance_unit: 'km',
+    is_dark_mode_enabled: false,
+    allow_location_storage: false,
+  };
+  const cognitoUser = () =>
+    cognitoMock.on(GetUserCommand, { AccessToken: 'test-access-token' }).resolves({
+      Username: COGNITO_SUB,
+      UserAttributes: [
+        { Name: 'sub', Value: COGNITO_SUB },
+        { Name: 'email', Value: USER_EMAIL },
+        { Name: 'nickname', Value: '산책러' },
+      ],
+    });
+
+  test('POST /auth/login: 이메일 색인에 프로필이 없으면 Cognito 신원으로 조건부 생성하고 user를 채운다', async () => {
+    cognitoMock.on(InitiateAuthCommand).resolves({ AuthenticationResult: authenticationResult() });
+    cognitoUser();
+    ddbMock
+      .on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' })
+      .resolves({ Items: [] });
+    ddbMock.on(PutCommand, { TableName: TABLES.USER }).resolves({});
+
+    const res = await invoke(identity.handler, 'POST /auth/login', {
+      userId: null,
+      body: { email: USER_EMAIL, password: 'password-1234' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.user).toEqual({ id: COGNITO_SUB, email: USER_EMAIL, nickname: '산책러' });
+    expect(inputs(PutCommand)).toEqual([
+      {
+        TableName: TABLES.USER,
+        Item: profileRow,
+        ConditionExpression: 'attribute_not_exists(user_id)',
+      },
+    ]);
+  });
+
+  test('POST /auth/login: 보정이 실패해도 로그인은 200이고 기존처럼 이메일만 준다', async () => {
+    cognitoMock.on(InitiateAuthCommand).resolves({ AuthenticationResult: authenticationResult() });
+    cognitoMock.on(GetUserCommand).rejects(awsError('InternalErrorException', 'Cognito 오류'));
+    ddbMock
+      .on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' })
+      .resolves({ Items: [] });
+
+    const res = await invoke(identity.handler, 'POST /auth/login', {
+      userId: null,
+      body: { email: USER_EMAIL, password: 'password-1234' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.user).toEqual({ email: USER_EMAIL });
+    expect(inputs(PutCommand)).toEqual([]);
+  });
+
+  test('GET /user/profile: 프로필이 없으면 요청의 access token으로 만들고 200을 준다', async () => {
+    cognitoUser();
+    ddbMock.on(PutCommand, { TableName: TABLES.USER }).resolves({});
+    ddbMock.on(QueryCommand, { TableName: TABLES.USER_COURSE }).resolves({ Count: 0 });
+
+    const res = await invoke(identity.handler, 'GET /user/profile', {
+      userId: COGNITO_SUB,
+      headers: { authorization: 'Bearer test-access-token' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({
+      email: USER_EMAIL,
+      nickname: '산책러',
+      language: 'ko',
+      saved_courses_count: 0,
+      recent_courses_count: 0,
+    });
+    expect(inputs(PutCommand)).toEqual([
+      {
+        TableName: TABLES.USER,
+        Item: profileRow,
+        ConditionExpression: 'attribute_not_exists(user_id)',
+      },
+    ]);
+  });
+
+  test('GET /user/profile: 토큰 주인이 요청 사용자와 다르면 기존처럼 404이고 프로필을 쓰지 않는다', async () => {
+    cognitoUser();
+    const res = await invoke(identity.handler, 'GET /user/profile', {
+      userId: USER_ID,
+      headers: { authorization: 'Bearer test-access-token' },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.body.error.code).toBe('USER_NOT_FOUND');
+    expect(inputs(PutCommand)).toEqual([]);
+  });
+
+  test('GET /user/profile: Cognito가 토큰을 거부하면 기존처럼 404다', async () => {
+    cognitoMock
+      .on(GetUserCommand)
+      .rejects(awsError('NotAuthorizedException', 'Access Token has been revoked'));
+    const res = await invoke(identity.handler, 'GET /user/profile', {
+      userId: COGNITO_SUB,
+      headers: { authorization: 'Bearer test-access-token' },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(inputs(PutCommand)).toEqual([]);
   });
 });

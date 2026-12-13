@@ -42,6 +42,7 @@ describe('저장소 전체', () => {
       ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
     ],
     ['services/identity/handler.js', ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore']],
+    ['services/identity-post-confirmation/handler.js', ['UserProfileStore']], // #58 · D11
     ['services/safety-info/handler.js', []],
   ])('%s 허용 목록은 실제로 직접 조립하는 Layer 포트와 같다', (file, expected) => {
     const ctx = makeContext();
@@ -58,7 +59,13 @@ describe('저장소 전체', () => {
 
   test('검사 범위에 도메인 서비스 4개의 핸들러가 들어 있다', () => {
     const files = scopeFiles();
-    for (const svc of ['course-catalog', 'user-activity', 'identity', 'safety-info'])
+    for (const svc of [
+      'course-catalog',
+      'user-activity',
+      'identity',
+      'identity-post-confirmation', // #58 · D11 가입 확인 트리거
+      'safety-info',
+    ])
       expect(files).toContain(`services/${svc}/handler.js`);
   });
 
@@ -66,6 +73,7 @@ describe('저장소 전체', () => {
   test('조립 지점은 도메인 서비스 4개뿐이고 src/functions에는 상태·문서 핸들러만 남는다', () => {
     expect(Object.keys(ASSEMBLY).sort()).toEqual([
       'services/course-catalog/handler.js',
+      'services/identity-post-confirmation/handler.js',
       'services/identity/handler.js',
       'services/safety-info/handler.js',
       'services/safety-info/providers.js',

@@ -32,6 +32,8 @@ const DOMAIN_TABLES = {
     AUTH_DATA_TABLE_NAME: 'authData',
   },
   SafetyInfoFunction: {},
+  // #58 · D11: 가입 확인 트리거는 프로필 테이블만 쓴다.
+  IdentityPostConfirmationFunction: { USER_TABLE_NAME: 'user' },
 };
 const LEGACY_FUNCTIONS = [
   'AuthFunction',

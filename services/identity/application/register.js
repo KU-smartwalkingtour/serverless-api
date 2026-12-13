@@ -1,15 +1,16 @@
 /**
- * #49 · P1 5절. 회원 가입. 의존: IdentityProvider(signUp, confirmSignUp), UserProfileStore(create).
- * 순서는 기존과 같다: 공급자 가입 → 자동 확인(실패해도 계속) → 프로필 생성.
- * 가입 중 실패 복구(D11)는 #58에서 바꾼다.
+ * #49 · P1 5절. 회원 가입. 의존: IdentityProvider(signUp, confirmSignUp).
+ * 순서: 공급자 가입 → 자동 확인(실패해도 계속).
+ * #58 · D11: 프로필은 여기서 만들지 않는다. 가입 확인 직후 Cognito Post-Confirmation 트리거
+ * (services/identity-post-confirmation)가 만들고, 트리거가 실패하면 로그인·프로필 조회 보정 경로가 만든다.
+ * 그래서 확인 단계가 실패해도(트리거 실패 포함) 가입 응답은 기존처럼 201이다.
  */
 const { logger } = require('../../../src/utils/logger');
 const { registerSchema } = require('../../../src/utils/validation');
-const { systemNow } = require('./clock');
 const { requireValid, withIdentityErrors } = require('./identityErrors');
 
 const makeRegister =
-  ({ identityProvider, userProfileStore, now = systemNow }) =>
+  ({ identityProvider }) =>
   async (body) => {
     requireValid(registerSchema, body);
     const { email, password, nickname } = body;
@@ -24,21 +25,7 @@ const makeRegister =
           email,
         });
       }
-      const at = now();
-      await userProfileStore.create({
-        userId,
-        email,
-        nickname: nickname || null,
-        is_active: true,
-        created_at: at,
-        updated_at: at,
-        deleted_at: null,
-        language: 'ko',
-        distance_unit: 'km',
-        is_dark_mode_enabled: false,
-        allow_location_storage: false,
-      });
-      logger.info('User registered in Cognito and DynamoDB', { userId, email });
+      logger.info('User registered in Cognito', { userId, email });
       return {
         message: '회원가입이 완료되었습니다.',
         user: { id: userId, email, nickname },

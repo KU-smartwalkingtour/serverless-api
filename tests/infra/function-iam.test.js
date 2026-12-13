@@ -35,6 +35,7 @@ const DOMAIN = {
   UserActivityFunction: 'user-activity',
   IdentityFunction: 'identity',
   SafetyInfoFunction: 'safety-info',
+  IdentityPostConfirmationFunction: 'identity-post-confirmation', // #58 · D11 가입 확인 트리거
 };
 const LEGACY_FUNCTIONS = [
   'AuthFunction',
@@ -104,7 +105,7 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
   });
 
   describe('함수 목록과 공통 금지 사항', () => {
-    test('Lambda는 도메인 4개뿐이고 기존 5개 함수는 없다', () => {
+    test('Lambda는 도메인 4개와 가입 확인 트리거(#58)뿐이고 기존 5개 함수는 없다', () => {
       expect(Object.keys(config.functions).sort()).toEqual(Object.keys(DOMAIN).sort());
       for (const name of LEGACY_FUNCTIONS) expect(config.functions).not.toHaveProperty(name);
     });

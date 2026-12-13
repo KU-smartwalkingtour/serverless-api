@@ -91,6 +91,7 @@ const COGNITO_PUBLIC = new Set([
   'ForgotPasswordCommand',
   'ConfirmForgotPasswordCommand',
   'ChangePasswordCommand',
+  'GetUserCommand', // #58: 프로필 보정 경로가 사용자 access token으로 신원을 읽는다
   'RespondToAuthChallengeCommand',
 ]);
 

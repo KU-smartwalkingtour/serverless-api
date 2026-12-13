@@ -46,12 +46,14 @@ const ok = (result) => ({ result, statusCode: 200 });
  * routeKey → ({ userId, body, event }) => Promise<{ result, statusCode }>
  */
 const USER_ROUTES = {
-  'GET /user/profile': async ({ userId }) =>
+  // #58 · D11: 프로필이 없으면 요청의 access token으로 보정한다.
+  'GET /user/profile': async ({ userId, event }) =>
     ok(
       await makeGetProfile({
         userProfileStore: stores.userProfileStore(),
         userCourseStore: stores.userCourseStore(),
-      })(userId),
+        identityProvider: stores.identityProvider(),
+      })(userId, getAccessToken(event)),
     ),
 
   'PATCH /user/settings': async ({ userId, body }) =>
@@ -80,10 +82,7 @@ const USER_ROUTES = {
 /** 인증 Route(기존 Auth Lambda). routeKey → ({ event, body }) => Promise<{ result, statusCode }> */
 const AUTH_ROUTES = {
   'POST /auth/register': async ({ body }) => ({
-    result: await makeRegister({
-      identityProvider: stores.identityProvider(),
-      userProfileStore: stores.userProfileStore(),
-    })(body),
+    result: await makeRegister({ identityProvider: stores.identityProvider() })(body),
     statusCode: 201,
   }),
   'POST /auth/login': async ({ body }) =>

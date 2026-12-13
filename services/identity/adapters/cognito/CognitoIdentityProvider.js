@@ -10,6 +10,7 @@ const {
   AdminDisableUserCommand,
   AdminUserGlobalSignOutCommand,
   ChangePasswordCommand,
+  GetUserCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 const { REASONS, IdentityProviderError } = require('../../ports/IdentityProvider');
 
@@ -149,6 +150,19 @@ class CognitoIdentityProvider {
         ProposedPassword: newPassword,
       }),
     );
+  }
+
+  /** #58 · D11: Cognito GetUser. 사용자 access token으로 부르는 공개 API라 IAM 권한이 필요 없다. */
+  async getUser(accessToken) {
+    const response = await this.#send(new GetUserCommand({ AccessToken: accessToken }));
+    const attributes = Object.fromEntries(
+      (response.UserAttributes ?? []).map(({ Name, Value }) => [Name, Value]),
+    );
+    return {
+      userId: attributes.sub ?? response.Username,
+      email: attributes.email,
+      nickname: attributes.nickname || null,
+    };
   }
 
   async #ignoreMissingUser(command) {
