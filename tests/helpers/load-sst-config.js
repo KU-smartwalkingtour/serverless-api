@@ -27,6 +27,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
   const layers = {};
   const apis = {};
   const userPoolClients = {};
+  const userPools = {};
   const layerOptions = {};
   const routes = [];
   const tables = {};
@@ -59,7 +60,8 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
         }
       },
       CognitoUserPool: class {
-        constructor() {
+        constructor(name, args) {
+          userPools[name] = args; // #58: 가입 확인 트리거 연결 검사
           this.id = 'user-pool-id';
           this.arn = 'arn:aws:cognito-idp:ap-northeast-2:000000000000:userpool/user-pool-id';
         }
@@ -162,6 +164,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
     outputs,
     apis,
     userPoolClients,
+    userPools,
   };
 }
 

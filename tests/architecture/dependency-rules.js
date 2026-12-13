@@ -55,6 +55,8 @@ const ASSEMBLY = {
     ports: ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore'],
     services: ['identity'],
   },
+  // #58 · D11: Cognito 가입 확인 트리거. 프로필 생성(UserProfileStore.create)만 한다.
+  'services/identity-post-confirmation/handler.js': { ports: ['UserProfileStore'] },
   'services/safety-info/handler.js': { ports: ['SafetyCache'], services: ['safety-info'] },
   'services/safety-info/providers.js': { ports: ['SafetyCache'], services: ['safety-info'] },
 };

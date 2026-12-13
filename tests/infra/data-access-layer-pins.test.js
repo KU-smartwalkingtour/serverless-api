@@ -14,12 +14,16 @@ const LAYER_DIR = path.join(ROOT, 'layers/data-access/nodejs');
 const PUBLISHED = 'layer:DataAccessLayer';
 const pinned = (version) => `layer-unversioned:DataAccessLayer:${version}`;
 
-/** #53(D3): Layer를 쓰는 함수는 도메인 Lambda 4개뿐이다. 기존 5개 함수는 지웠다. */
+/**
+ * #53(D3): Layer를 쓰는 함수는 도메인 Lambda 4개와 #58 가입 확인 트리거다. 기존 5개 함수는 지웠다.
+ * #58: 트리거는 새로 만드는 함수라 기본값 keep으로도 첫 배포 때 그 배포의 발행본(UserProfileStore.create 포함)을 연결한다.
+ */
 const CONSUMERS = [
   'CourseCatalogFunction',
   'UserActivityFunction',
   'IdentityFunction',
   'SafetyInfoFunction',
+  'IdentityPostConfirmationFunction',
 ];
 const LEGACY_FUNCTIONS = [
   'AuthFunction',
@@ -121,7 +125,7 @@ describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
     const { stages } = JSON.parse(fs.readFileSync(PINS_FILE, 'utf8'));
     const published = Object.fromEntries(PROMOTED.map((n) => [n, 'published']));
     expect(stages).toEqual({ dev: published, production: published });
-    expect(KEPT).toEqual(['SafetyInfoFunction']);
+    expect(KEPT).toEqual(['SafetyInfoFunction', 'IdentityPostConfirmationFunction']);
     for (const name of LEGACY_FUNCTIONS) {
       expect(stages.dev).not.toHaveProperty(name);
       expect(stages.production).not.toHaveProperty(name);

@@ -3,12 +3,15 @@
  * failNext(method, error)로 다음 호출 한 번을 실패시킬 수 있다.
  * #59: 비활성 계정은 Cognito처럼 로그인·토큰 재발급이 NotAuthorized(INVALID_CREDENTIALS)로 실패한다.
  * signOutEverywhere 뒤에는 그전에 발급한 refresh token을 거부한다.
+ * #58: postConfirmation을 주면 Cognito 트리거처럼 가입 확인 직후 부른다. 트리거가 실패해도
+ * Cognito처럼 계정은 확인된 채 남고(#70 실측), confirmSignUp은 실패한다.
  */
 const { REASONS, IdentityProviderError } = require('../../ports/IdentityProvider');
 
 class InMemoryIdentityProvider {
-  constructor({ newUserId = (email) => `sub-${email}` } = {}) {
+  constructor({ newUserId = (email) => `sub-${email}`, postConfirmation } = {}) {
     this.users = new Map();
+    this.postConfirmation = postConfirmation;
     this.newUserId = newUserId;
     this.failures = new Map();
     this.signedOut = [];
@@ -70,7 +73,19 @@ class InMemoryIdentityProvider {
 
   async confirmSignUp(email) {
     this.#maybeFail('confirmSignUp');
-    this.#user(email).confirmed = true;
+    const user = this.#user(email);
+    user.confirmed = true;
+    if (!this.postConfirmation) return;
+    try {
+      await this.postConfirmation({
+        userId: user.userId,
+        email: user.email,
+        nickname: user.nickname || null,
+      });
+    } catch (err) {
+      // Cognito UserLambdaValidationException처럼 포트 사유가 없는 오류다.
+      throw new Error(`PostConfirmation failed with error ${err.message}.`, { cause: err });
+    }
   }
 
   async authenticate({ email, password }) {
@@ -140,6 +155,15 @@ class InMemoryIdentityProvider {
       );
     }
     user.password = newPassword;
+  }
+
+  async getUser(accessToken) {
+    this.#maybeFail('getUser');
+    const user = [...this.users.values()].find((u) => `access-${u.userId}` === accessToken);
+    if (!user || !user.enabled) {
+      throw new IdentityProviderError(REASONS.INVALID_CREDENTIALS, 'Invalid Access Token');
+    }
+    return { userId: user.userId, email: user.email, nickname: user.nickname || null };
   }
 
   async disableUser(userId) {

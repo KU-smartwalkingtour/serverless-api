@@ -6,22 +6,42 @@
  * #59 · D12 로그인 보정: 공급자 로그인이 성공했는데 프로필이 탈퇴 상태면 탈퇴 3단계(계정 차단)가 끝나지 않은 것이다.
  * 계정 차단을 다시 실행하고, 방금 발급된 토큰은 돌려주지 않고 로그인을 거부한다.
  * 거부 응답은 차단이 끝난 계정의 로그인 실패(Cognito NotAuthorized)와 같다.
+ *
+ * #58 · D11 보정: 이메일로 프로필을 못 찾으면 방금 받은 access token으로 신원을 읽어 프로필을 만든다
+ * (ensureProfile). 보정이 실패해도 로그인은 막지 않고 기존처럼 이메일만 돌려준다.
  */
 const { logger } = require('../../../src/utils/logger');
 const { ServerError, ERROR_CODES } = require('../../../src/utils/error');
 const { blockAccount } = require('./withdraw');
 const { loginSchema, refreshTokenSchema } = require('../../../src/utils/validation');
 const { requireValid, withIdentityErrors } = require('./identityErrors');
+const { makeEnsureProfile } = require('./ensureProfile');
+
+const recoverAccount = async ({ identityProvider, userProfileStore, now }, accessToken) => {
+  try {
+    const { userId, profile } = await makeEnsureProfile({
+      identityProvider,
+      userProfileStore,
+      now,
+    })(accessToken);
+    return { id: userId, email: profile.email, nickname: profile.nickname };
+  } catch (err) {
+    logger.error(`Login profile recovery failed: ${err.message}`);
+    return null;
+  }
+};
 
 const makeLogin =
-  ({ identityProvider, userProfileStore }) =>
+  ({ identityProvider, userProfileStore, now }) =>
   async (body) => {
     requireValid(loginSchema, body);
     const { email, password } = body;
     return withIdentityErrors(async () => {
       const tokens = await identityProvider.authenticate({ email, password });
-      // 프로필 동기화가 늦으면 이메일만 돌려준다(기존 동작).
-      const account = await userProfileStore.findByEmail(email);
+      // 이메일 색인에 없으면 보정 경로로 만든다(#58). 보정도 실패하면 이메일만 돌려준다(기존 동작).
+      const account =
+        (await userProfileStore.findByEmail(email)) ??
+        (await recoverAccount({ identityProvider, userProfileStore, now }, tokens.accessToken));
       if (account && (await userProfileStore.isWithdrawn(account.id))) {
         logger.warn('Login by withdrawn user: re-running account block', { userId: account.id });
         await blockAccount(identityProvider, account.id);

@@ -35,6 +35,9 @@ const { makeChangePassword } = require('../../../services/identity/application/c
 const { makeWithdraw } = require('../../../services/identity/application/withdraw');
 const { makeGetProfile } = require('../../../services/identity/application/getProfile');
 const { toServerError } = require('../../../services/identity/application/identityErrors');
+const {
+  makeCreateProfileOnConfirmation,
+} = require('../../../services/identity-post-confirmation/application/createProfileOnConfirmation');
 const { ERROR_CODES } = require('../../../src/utils/error');
 
 const NOW = '2026-12-01T03:00:00.000Z';
@@ -48,10 +51,18 @@ const now = () => NOW;
 const EMAIL = 'walker@example.com';
 const PASSWORD = 'password-1234';
 
-const setup = () => ({
-  identityProvider: new InMemoryIdentityProvider(),
-  userProfileStore: new InMemoryUserProfileStore(),
-});
+/**
+ * #58: 메모리 공급자는 Cognito처럼 가입 확인 직후 Post-Confirmation 트리거(실제 트리거 유스케이스)를 부른다.
+ * 가입 API는 프로필을 만들지 않고, 트리거가 만든다.
+ */
+const setup = () => {
+  const userProfileStore = new InMemoryUserProfileStore();
+  const identityProvider = new InMemoryIdentityProvider({
+    postConfirmation: (identity) =>
+      makeCreateProfileOnConfirmation({ userProfileStore, now })(identity),
+  });
+  return { identityProvider, userProfileStore };
+};
 
 const registered = async () => {
   const deps = setup();
@@ -73,7 +84,7 @@ test('두 IdentityProvider 구현은 포트 메서드를 모두 제공한다', (
 });
 
 describe('가입', () => {
-  test('공급자 가입·확인 뒤 기본 설정의 프로필을 만들고 기존 응답을 준다', async () => {
+  test('공급자 가입·확인 뒤 가입 확인 트리거가 기본 설정의 프로필을 만들고 기존 응답을 준다 (#58)', async () => {
     const { identityProvider, userProfileStore, userId } = await registered();
     expect(userId).toBe(`sub-${EMAIL}`);
     expect(identityProvider.users.get(EMAIL).confirmed).toBe(true);
@@ -87,15 +98,25 @@ describe('가입', () => {
     });
   });
 
-  test('자동 확인이 실패해도 가입은 계속한다(기존 동작)', async () => {
+  test('자동 확인이 실패해도 가입은 계속한다(기존 동작). 확인 전이라 트리거도 프로필도 없다 (#58)', async () => {
     const deps = setup();
     deps.identityProvider.failNext('confirmSignUp', new Error('관리자 확인 실패'));
     await expect(
       makeRegister({ ...deps, now })({ email: EMAIL, password: PASSWORD }),
     ).resolves.toMatchObject({ message: '회원가입이 완료되었습니다.', userConfirmed: true });
-    await expect(deps.userProfileStore.get(`sub-${EMAIL}`)).resolves.toMatchObject({
-      nickname: null,
+    await expect(deps.userProfileStore.get(`sub-${EMAIL}`)).resolves.toBeNull();
+  });
+
+  test('가입 API는 프로필을 직접 만들지 않는다: 프로필 생성은 트리거 한 곳이다 (#58)', async () => {
+    const identityProvider = new InMemoryIdentityProvider();
+    const userProfileStore = new InMemoryUserProfileStore();
+    const create = jest.spyOn(userProfileStore, 'create');
+    await makeRegister({ identityProvider, userProfileStore, now })({
+      email: EMAIL,
+      password: PASSWORD,
     });
+    expect(create).not.toHaveBeenCalled();
+    await expect(userProfileStore.get(`sub-${EMAIL}`)).resolves.toBeNull();
   });
 
   test('이미 가입한 이메일은 409이고 기존 프로필 설정을 덮어쓰지 않는다', async () => {
@@ -121,7 +142,7 @@ describe('가입', () => {
 });
 
 describe('로그인과 토큰', () => {
-  test('로그인은 토큰과 프로필 계정을 돌려주고, 프로필이 없으면 이메일만 준다', async () => {
+  test('로그인은 토큰과 프로필 계정을 돌려주고, 프로필이 없으면 보정 경로로 만든다 (#58)', async () => {
     const { identityProvider, userProfileStore, userId } = await registered();
     const login = makeLogin({ identityProvider, userProfileStore });
     await expect(login({ email: EMAIL, password: PASSWORD })).resolves.toEqual({
@@ -131,10 +152,21 @@ describe('로그인과 토큰', () => {
       expiresIn: 3600,
       user: { id: userId, email: EMAIL, nickname: '산책러' },
     });
-    const bare = makeLogin({ identityProvider, userProfileStore: new InMemoryUserProfileStore() });
+    const emptyStore = new InMemoryUserProfileStore();
+    const bare = makeLogin({ identityProvider, userProfileStore: emptyStore, now });
     await expect(bare({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
-      user: { email: EMAIL },
+      user: { id: userId, email: EMAIL, nickname: '산책러' },
     });
+    await expect(emptyStore.get(userId)).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  test('보정이 실패해도 로그인은 막지 않고 기존처럼 이메일만 준다 (#58)', async () => {
+    const { identityProvider, userId } = await registered();
+    identityProvider.failNext('getUser', new Error('Cognito 일시 오류'));
+    const login = makeLogin({ identityProvider, userProfileStore: new InMemoryUserProfileStore() });
+    const result = await login({ email: EMAIL, password: PASSWORD });
+    expect(result.accessToken).toBe(`access-${userId}`);
+    expect(result.user).toEqual({ email: EMAIL });
   });
 
   test('잘못된 비밀번호는 401과 기존 안내 문구', async () => {
@@ -555,5 +587,124 @@ test('프로필 조회는 프로필과 관심·최근 개수를 합친다', asyn
     email: EMAIL,
     saved_courses_count: 3,
     recent_courses_count: 1,
+  });
+});
+
+describe('가입 중 실패 복구 (#58 · D11, QR2.2: 프로필 없는 계정 0건)', () => {
+  const userCourseStore = {
+    getCounts: async () => ({ saved_courses_count: 0, recent_courses_count: 0 }),
+  };
+  const DEFAULTS = {
+    language: 'ko',
+    distance_unit: 'km',
+    is_dark_mode_enabled: false,
+    allow_location_storage: false,
+  };
+
+  /** 트리거의 프로필 저장을 한 번 실패시키고 가입한다. Cognito처럼 계정은 확인된 채 남는다(#70 실측). */
+  const registeredWithTriggerFailure = async () => {
+    const deps = setup();
+    failOnce(deps.userProfileStore, 'create');
+    const result = await makeRegister({ ...deps, now })({
+      email: EMAIL,
+      password: PASSWORD,
+      nickname: '산책러',
+    });
+    return { ...deps, result, userId: `sub-${EMAIL}` };
+  };
+
+  test('트리거가 실패해도 가입은 201이고 계정은 확인된 채 프로필만 없다', async () => {
+    const { identityProvider, userProfileStore, result, userId } =
+      await registeredWithTriggerFailure();
+    expect(result).toMatchObject({ message: '회원가입이 완료되었습니다.', user: { id: userId } });
+    expect(identityProvider.users.get(EMAIL).confirmed).toBe(true);
+    await expect(userProfileStore.get(userId)).resolves.toBeNull();
+  });
+
+  test('트리거 실패 → 로그인 → 프로필 조회: 로그인 보정이 프로필을 만들어 조회가 200이다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registeredWithTriggerFailure();
+    const login = await makeLogin({ identityProvider, userProfileStore, now })({
+      email: EMAIL,
+      password: PASSWORD,
+    });
+    expect(login.user).toEqual({ id: userId, email: EMAIL, nickname: '산책러' });
+    await expect(
+      makeGetProfile({ userProfileStore, userCourseStore })(userId),
+    ).resolves.toMatchObject({ email: EMAIL, nickname: '산책러', ...DEFAULTS });
+  });
+
+  test('트리거 실패 → 바로 프로필 조회: 조회 보정이 access token의 신원으로 프로필을 만든다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registeredWithTriggerFailure();
+    const getProfile = makeGetProfile({
+      userProfileStore,
+      userCourseStore,
+      identityProvider,
+      now,
+    });
+    await expect(getProfile(userId, `access-${userId}`)).resolves.toEqual({
+      email: EMAIL,
+      nickname: '산책러',
+      ...DEFAULTS,
+      saved_courses_count: 0,
+      recent_courses_count: 0,
+    });
+    await expect(userProfileStore.get(userId)).resolves.toMatchObject({ email: EMAIL });
+  });
+
+  test.each([
+    ['토큰이 없으면', () => undefined],
+    ['토큰 주인이 요청 사용자와 다르면', () => 'access-sub-other@example.com'],
+    ['공급자가 토큰을 거부하면', () => 'access-unknown'],
+  ])('프로필 조회 보정: %s 기존처럼 404이고 프로필을 만들지 않는다', async (_, tokenOf) => {
+    const { identityProvider, userProfileStore, userId } = await registeredWithTriggerFailure();
+    await makeRegister({ identityProvider, userProfileStore, now })({
+      email: 'other@example.com',
+      password: PASSWORD,
+    });
+    const getProfile = makeGetProfile({
+      userProfileStore,
+      userCourseStore,
+      identityProvider,
+      now,
+    });
+    const create = jest.spyOn(userProfileStore, 'create');
+    create.mockClear(); // 앞의 가입 두 번에서 트리거가 부른 기록을 지운다
+    await expect(getProfile(userId, tokenOf())).rejects.toMatchObject({
+      code: ERROR_CODES.USER_NOT_FOUND,
+      statusCode: 404,
+    });
+    expect(create).not.toHaveBeenCalled();
+    await expect(userProfileStore.get(userId)).resolves.toBeNull();
+  });
+
+  test('트리거 재호출·보정과 겹쳐도 프로필은 하나이고 먼저 만든 값을 덮어쓰지 않는다', async () => {
+    const { identityProvider, userProfileStore, userId } = await registered();
+    await userProfileStore.update({ userId, changes: { language: 'en' }, at: NOW });
+    const identity = { userId, email: EMAIL, nickname: '다른 닉네임' };
+    await makeCreateProfileOnConfirmation({ userProfileStore, now })(identity);
+    await makeLogin({ identityProvider, userProfileStore: userProfileStore, now })({
+      email: EMAIL,
+      password: PASSWORD,
+    });
+    await Promise.all([
+      makeCreateProfileOnConfirmation({ userProfileStore, now })(identity),
+      makeGetProfile({ userProfileStore, userCourseStore, identityProvider, now })(
+        userId,
+        `access-${userId}`,
+      ),
+    ]);
+    await expect(userProfileStore.get(userId)).resolves.toMatchObject({
+      nickname: '산책러',
+      language: 'en',
+    });
+  });
+
+  test('트리거 유스케이스: 신원(sub, email)이 없으면 저장하지 않고 실패한다', async () => {
+    const userProfileStore = new InMemoryUserProfileStore();
+    const create = jest.spyOn(userProfileStore, 'create');
+    await expect(
+      makeCreateProfileOnConfirmation({ userProfileStore, now })({ email: EMAIL }),
+    ).rejects.toThrow('no sub or email');
+    expect(create).not.toHaveBeenCalled();
   });
 });

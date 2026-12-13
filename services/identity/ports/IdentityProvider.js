@@ -19,6 +19,9 @@
  *   토큰이 유효하지 않으면 INVALID_CREDENTIALS, 새 비밀번호가 정책에 맞지 않으면 INVALID_PASSWORD
  * @property {(userId:string) => Promise<void>} signOutEverywhere
  *   #59 · D12: 이 사용자에게 발급된 refresh token을 모두 폐기한다(관리자 권한). 없는 계정도 성공이다
+ * @property {(accessToken:string) => Promise<{userId:string, email:string, nickname:string|null}>} getUser
+ *   #58 · D11: access token 주인의 신원(sub, email, nickname). 프로필 보정 경로가 쓴다(관리자 권한 불필요).
+ *   토큰이 유효하지 않으면 INVALID_CREDENTIALS
  */
 const METHODS = Object.freeze([
   'signUp',
@@ -31,6 +34,7 @@ const METHODS = Object.freeze([
   'disableUser',
   'signOutEverywhere',
   'changePassword',
+  'getUser',
 ]);
 
 const REASONS = Object.freeze({

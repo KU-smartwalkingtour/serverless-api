@@ -222,10 +222,29 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       },
       [grant(table(cache.name), 'GetItem', 'PutItem')],
     );
+    // #58 · D11: 가입 확인 트리거는 프로필 조건부 생성(PutItem)과 조건 충돌 때 저장된 행 읽기(GetItem)만 한다.
+    check(functions.IdentityPostConfirmationFunction, { USER_TABLE_NAME: user }, [
+      grant(table(user), 'GetItem', 'PutItem'),
+    ]);
+  });
+
+  test('가입 확인 트리거(#58): Route 없이 User Pool의 Post-Confirmation에만 연결된다', () => {
+    const fn = config.functions.IdentityPostConfirmationFunction;
+    expect(fn).toMatchObject({
+      handler: 'services/identity-post-confirmation/handler.handler',
+      memory: '256 MB',
+      timeout: '5 seconds',
+    });
+    expect(config.userPools.UserPool.triggers).toEqual({
+      postConfirmation: 'fn:IdentityPostConfirmationFunction',
+    });
+    expect(config.routes.map(({ functionName }) => functionName)).not.toContain(
+      'IdentityPostConfirmationFunction',
+    );
   });
 
   test('도메인 Lambda 권한에는 와일드카드 작업·리소스가 없다', () => {
-    for (const name of Object.keys(DOMAIN_ROUTES)) {
+    for (const name of [...Object.keys(DOMAIN_ROUTES), 'IdentityPostConfirmationFunction']) {
       for (const { actions, resources } of config.functions[name].permissions) {
         for (const action of actions) expect(action).not.toContain('*');
         for (const resource of resources) {
@@ -247,8 +266,10 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       },
     });
     expect(config.layerOptions.DataAccessLayer).toEqual({ retainOnDelete: true });
-    expect(Object.keys(config.functions).sort()).toEqual(Object.keys(DOMAIN_ROUTES).sort());
-    // 저장소 고정표 기준: SafetyInfo는 keep, 나머지 3개는 published다(값은 발행본 ARN으로 같다).
+    expect(Object.keys(config.functions).sort()).toEqual(
+      [...Object.keys(DOMAIN_ROUTES), 'IdentityPostConfirmationFunction'].sort(),
+    );
+    // 저장소 고정표 기준: SafetyInfo와 #58 트리거는 keep, 나머지 3개는 published다(값은 발행본 ARN으로 같다).
     for (const fn of Object.values(config.functions)) {
       expect(fn.layers).toEqual(['layer:DataAccessLayer']);
       expect(fn.nodejs).toEqual({ format: 'cjs', esbuild: { external: ['data-access'] } });

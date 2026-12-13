@@ -126,40 +126,6 @@ export default $config({
     const { name: gpxBucketName, arn: gpxBucketArn } = gpxBucket;
 
     // ==========================================================================
-    // Cognito User Pool
-    // ==========================================================================
-    const userPool = new sst.aws.CognitoUserPool("UserPool", {
-      usernames: ["email"],
-      transform: {
-        userPool: {
-          autoVerifiedAttributes: [],
-          // SES 이용하여 이메일 보내기 
-          // https://www.pulumi.com/registry/packages/aws/api-docs/cognito/userpool/#userpoolemailconfiguration
-          emailConfiguration: {
-            emailSendingAccount: "DEVELOPER",
-            fromEmailAddress: "KU 둘레길 <no-reply@ku-smartwalkingtour.site>",
-            sourceArn: `arn:aws:ses:ap-northeast-2:${accountId}:identity/ku-smartwalkingtour.site`
-          },
-        },
-      },
-    });
-
-    const userPoolClient = userPool.addClient("UserPoolClient", {
-      transform: {
-        client: {
-          explicitAuthFlows: [
-            "ALLOW_USER_PASSWORD_AUTH",
-            "ALLOW_REFRESH_TOKEN_AUTH",
-          ],
-          // #59 · D12(P3 4절): 탈퇴 뒤에도 이미 발급된 access token은 API Gateway JWT Authorizer를 만료 전까지
-          // 통과한다(서명과 만료만 본다). 그 시간을 기본 60분에서 15분으로 줄인다. ID·refresh token은 기본값 그대로다.
-          accessTokenValidity: 15,
-          tokenValidityUnits: { accessToken: "minutes" },
-        },
-      },
-    });
-
-    // ==========================================================================
     // 외부 API 설정 (#53, D3): SafetyInfoFunction만 쓴다. 다른 API 키는 어떤 함수에도 주지 않는다.
     // ==========================================================================
     const safetyInfoApiEnv = {
@@ -204,6 +170,7 @@ export default $config({
       "UserActivityFunction",
       "IdentityFunction",
       "SafetyInfoFunction",
+      "IdentityPostConfirmationFunction",
     ];
     const { readFileSync } = await import("node:fs");
     const layerPinsFile = `${$cli.paths.root}/layers/data-access/pins.json`;
@@ -236,6 +203,65 @@ export default $config({
         },
       };
     };
+
+    // ==========================================================================
+    // 가입 확인 트리거 (#58, D11 · P3 2절, DEPLOYMENT_VIEW identity-post-confirmation)
+    // 가입 확인 직후 Cognito가 불러 프로필을 만든다. USER_TABLE 조건부 PutItem과, 조건 충돌 때 저장된 행을 돌려주는
+    // GetItem(UserProfileStore.create)만 준다(SR2). 트리거가 실패해도 Cognito는 확인을 되돌리지 않으므로(#70 실측)
+    // IdentityFunction의 로그인·프로필 조회 보정 경로가 남은 계정을 메운다.
+    // ==========================================================================
+    const identityPostConfirmationFunction = new sst.aws.Function("IdentityPostConfirmationFunction", {
+      ...dataAccessConfig("IdentityPostConfirmationFunction"),
+      handler: "services/identity-post-confirmation/handler.handler",
+      memory: "256 MB",
+      timeout: "5 seconds",
+      environment: {
+        USER_TABLE_NAME: tableNames.user,
+      },
+      permissions: [
+        // UserProfileStore.create
+        {
+          actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
+          resources: [dynamoDbArns.userTable],
+        },
+      ],
+    });
+
+    // ==========================================================================
+    // Cognito User Pool
+    // ==========================================================================
+    const userPool = new sst.aws.CognitoUserPool("UserPool", {
+      usernames: ["email"],
+      // #58: 함수 ARN을 넘기면 SST가 Cognito의 함수 호출 권한도 만든다.
+      triggers: { postConfirmation: identityPostConfirmationFunction.arn },
+      transform: {
+        userPool: {
+          autoVerifiedAttributes: [],
+          // SES 이용하여 이메일 보내기 
+          // https://www.pulumi.com/registry/packages/aws/api-docs/cognito/userpool/#userpoolemailconfiguration
+          emailConfiguration: {
+            emailSendingAccount: "DEVELOPER",
+            fromEmailAddress: "KU 둘레길 <no-reply@ku-smartwalkingtour.site>",
+            sourceArn: `arn:aws:ses:ap-northeast-2:${accountId}:identity/ku-smartwalkingtour.site`
+          },
+        },
+      },
+    });
+
+    const userPoolClient = userPool.addClient("UserPoolClient", {
+      transform: {
+        client: {
+          explicitAuthFlows: [
+            "ALLOW_USER_PASSWORD_AUTH",
+            "ALLOW_REFRESH_TOKEN_AUTH",
+          ],
+          // #59 · D12(P3 4절): 탈퇴 뒤에도 이미 발급된 access token은 API Gateway JWT Authorizer를 만료 전까지
+          // 통과한다(서명과 만료만 본다). 그 시간을 기본 60분에서 15분으로 줄인다. ID·refresh token은 기본값 그대로다.
+          accessTokenValidity: 15,
+          tokenValidityUnits: { accessToken: "minutes" },
+        },
+      },
+    });
 
     // ==========================================================================
     // API Gateway
