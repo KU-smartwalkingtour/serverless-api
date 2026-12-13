@@ -15,6 +15,21 @@ const TABLE_NAMES = {
   courseData: 'COURSE_DATA_TABLE',
   userCourse: 'USER_COURSE_TABLE',
 };
+/** #53(D3): 기존 5개 Lambda는 지웠다. 도메인 Lambda 4개가 받는 운영 원본 테이블(환경 변수 이름 → outputs.tables 키). */
+const DOMAIN_TABLES = {
+  CourseCatalogFunction: { COURSE_DATA_TABLE_NAME: 'courseData' },
+  UserActivityFunction: {
+    COURSE_DATA_TABLE_NAME: 'courseData',
+    USER_COURSE_TABLE_NAME: 'userCourse',
+    USER_TABLE_NAME: 'user',
+  },
+  IdentityFunction: {
+    USER_TABLE_NAME: 'user',
+    USER_COURSE_TABLE_NAME: 'userCourse',
+    AUTH_DATA_TABLE_NAME: 'authData',
+  },
+  SafetyInfoFunction: {},
+};
 const LEGACY_FUNCTIONS = [
   'AuthFunction',
   'CoursesFunction',
@@ -36,33 +51,32 @@ function expectResourceBindings({ functions, outputs }, prefix, bucket) {
     },
   });
 
-  // 새 함수는 필요한 테이블만 받아 baseline-functions.test.js에서 별도로 검사한다.
-  for (const name of LEGACY_FUNCTIONS) {
+  expect(Object.keys(functions).sort()).toEqual(Object.keys(DOMAIN_TABLES).sort());
+  for (const name of LEGACY_FUNCTIONS) expect(functions).not.toHaveProperty(name);
+
+  // 함수마다 필요한 이 stage의 테이블만 받는다. 권한·환경 변수 전체 대조는 function-iam.test.js에서 한다.
+  for (const [name, tableEnv] of Object.entries(DOMAIN_TABLES)) {
     const fn = functions[name];
-    expect(fn.environment).toMatchObject({
-      USER_TABLE_NAME: outputs.tables.user,
-      AUTH_DATA_TABLE_NAME: outputs.tables.authData,
-      COURSE_DATA_TABLE_NAME: outputs.tables.courseData,
-      USER_COURSE_TABLE_NAME: outputs.tables.userCourse,
-    });
+    const tableNames = Object.values(tableEnv).map((key) => outputs.tables[key]);
+    for (const [envKey, key] of Object.entries(tableEnv))
+      expect(fn.environment[envKey]).toBe(outputs.tables[key]);
     // SAFETY_CACHE 권한(#63)은 tests/infra/safety-cache.test.js에서 따로 확인한다
-    const resources = fn.permissions
+    const referenced = fn.permissions
       .filter(({ actions }) => actions.some((action) => action.startsWith('dynamodb:')))
       .flatMap(({ resources }) => resources)
-      .filter((arn) => !arn.endsWith('-SAFETY_CACHE'));
-    const tableArns = Object.values(outputs.tables)
-      .map((name) => `arn:aws:dynamodb:ap-northeast-2:*:table/${name}`);
-    expect(resources.sort()).toEqual([
-      ...tableArns,
-      ...tableArns.map((arn) => `${arn}/index/*`),
-    ].sort());
+      .filter((arn) => !arn.endsWith('-SAFETY_CACHE'))
+      .map(
+        (arn) =>
+          arn.match(/^arn:aws:dynamodb:ap-northeast-2:\*:table\/([^/]+)(\/index\/[^/*]+)?$/)?.[1],
+      );
+    expect(new Set(referenced)).toEqual(new Set(tableNames));
   }
 
-  expect(functions.CoursesFunction.environment.GPX_BUCKET_NAME).toBe(bucket);
+  expect(functions.CourseCatalogFunction.environment.GPX_BUCKET_NAME).toBe(bucket);
   const bucketArn = `arn:aws:s3:::${bucket}`;
-  expect(functions.CoursesFunction.permissions).toContainEqual({
+  expect(functions.CourseCatalogFunction.permissions).toContainEqual({
     actions: ['s3:GetObject'],
-    resources: [bucketArn, `${bucketArn}/*`],
+    resources: [`${bucketArn}/*`],
   });
 }
 

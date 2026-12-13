@@ -65,7 +65,7 @@ const INLINE = {
   'GET /api-docs': 'src/functions/docs/index.handler',
   'GET /api-docs/json': 'src/functions/docs/json.handler',
 };
-/** Route는 모두 떠났지만 함수 정의는 #53에서 지운다. */
+/** #53(D3): Route가 모두 떠난 기존 5개 Lambda는 정의까지 지웠다. */
 const LEGACY_FUNCTIONS = [
   'AuthFunction',
   'CoursesFunction',
@@ -108,12 +108,14 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
     }
   });
 
-  test('기존 5개 Lambda에는 Route가 남지 않는다 (함수 정의 삭제는 #53)', () => {
+  test('기존 5개 Lambda는 정의도 Route도 없다 (#53)', () => {
     const targets = new Set(config.routes.map(({ functionName }) => functionName));
     for (const name of LEGACY_FUNCTIONS) {
-      expect(config.functions[name]).toBeDefined();
+      expect(config.functions).not.toHaveProperty(name);
       expect(targets.has(name)).toBe(false);
     }
+    for (const { handler } of config.routes)
+      expect(handler).not.toMatch(/^src\/functions\/(auth|courses|user|weather|medical)\//);
   });
 
   test('상태·문서 3개 Route는 인증 없는 인라인 Lambda로 남는다', () => {
@@ -223,7 +225,7 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
     }
   });
 
-  test('단일 Layer의 패키지 경로와 아홉 함수의 Layer·external 연결 (#43)', () => {
+  test('단일 Layer의 패키지 경로와 도메인 함수 4개의 Layer·external 연결 (#43, #53)', () => {
     expect(config.layers).toEqual({
       DataAccessLayer: {
         layerName: 'ku-swt-' + stage + '-data-access',
@@ -234,9 +236,8 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
       },
     });
     expect(config.layerOptions.DataAccessLayer).toEqual({ retainOnDelete: true });
-    const consumers = [...Object.keys(DOMAIN_ROUTES), ...LEGACY_FUNCTIONS];
-    expect(Object.keys(config.functions).sort()).toEqual([...consumers].sort());
-    // 저장소 고정표 기준: Weather·Medical·SafetyInfo는 keep, 나머지는 published다(값은 발행본 ARN으로 같다).
+    expect(Object.keys(config.functions).sort()).toEqual(Object.keys(DOMAIN_ROUTES).sort());
+    // 저장소 고정표 기준: SafetyInfo는 keep, 나머지 3개는 published다(값은 발행본 ARN으로 같다).
     for (const fn of Object.values(config.functions)) {
       expect(fn.layers).toEqual(['layer:DataAccessLayer']);
       expect(fn.nodejs).toEqual({ format: 'cjs', esbuild: { external: ['data-access'] } });
