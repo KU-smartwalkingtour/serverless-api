@@ -73,6 +73,14 @@ AI 에이전트는 팀원이 사용하는 셸에 맞춰 아래 단계를 순서�
    npx sst dev --stage dev-myname
    ```
 
+   Windows에서 SST 출력에 `'node' is not recognized as an internal or external command`가 반복되고, API의 모든 경로(`/health` 포함)가 `{"message":"Internal Server Error"}`를 돌려줄 수 있다. 같은 출력에 `'DOSKEY' is not recognized`가 함께 보이기도 한다. 이 증상은 셸에서 `node -v`가 정상이어도 생긴다. `sst dev`가 함수를 로컬에서 실행하려고 띄운 프로세스에 PATH가 넘어가지 않은 것으로 보인다. 이때는 `Ctrl+C`로 종료하고 저장소의 SST CLI를 직접 실행한 뒤 `/health`가 응답하는지 확인한다. 이 증상은 `yarn sst dev`로 실행했을 때 확인됐고, `npx sst dev`에서도 생기는지는 아직 확인되지 않았다. [#137](https://github.com/KU-smartwalkingtour/serverless-api/issues/137)
+
+   ```powershell
+   .\node_modules\.bin\sst.cmd dev --stage dev-myname
+   ```
+
+   CMD에서는 `node_modules\.bin\sst.cmd dev --stage dev-myname`을 실행한다.
+
 4. 최초 실행에서는 SST가 개인 스테이지의 DynamoDB 테이블 5개, S3 GPX 버킷, Cognito User Pool과 App Client, API Gateway, Live 연결용 Lambda를 생성하므로 초기 대기 시간이 걸린다. 준비가 끝나면 SST 출력의 `api`, `tables.courseData`, `gpxBucket`을 확인한다. [SST 설정](../sst.config.ts) · [SST Live 안내](https://sst.dev/docs/live/)
 5. `Ctrl+C`로 종료하면 로컬 연결이 끊기고 AWS 리소스와 데이터는 남는다. 같은 계정에서 같은 `--stage`로 다시 실행하면 기존 리소스와 데이터를 재사용한다. 개인 스테이지 전체를 정리할 때는 SSO 개발 프로파일을 선택한 셸에서 `npx sst remove --stage dev-myname`을 명시적으로 실행한다. 이 명령은 개인 스테이지에 저장한 코스, GPX, 테스트 계정도 삭제하므로 실행 전에 본인 스테이지 이름을 확인한다. [SST remove 안내](https://sst.dev/docs/reference/cli/#remove)
 
