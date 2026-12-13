@@ -11,6 +11,7 @@ const { InMemoryWalkLog } = require('data-access/adapters/memory/InMemoryWalkLog
 const { describeUserCourseStoreContract } = require('./userCourseStore.contract');
 const { describeUserProfileStoreContract } = require('./userProfileStore.contract');
 const { describeWalkLogContract } = require('./walkLog.contract');
+const { parseGpxCoordinates } = require('../../src/utils/course/gpx-coordinates');
 
 describeCourseStoreContract(
   'InMemoryCourseStore',
@@ -21,7 +22,7 @@ describeCourseStoreContract(
 );
 
 describeGpxStoreContract('InMemoryGpxStore', ({ files }) => ({
-  store: new InMemoryGpxStore({ files }),
+  store: new InMemoryGpxStore({ files, parse: parseGpxCoordinates }),
 }));
 
 describeUserCourseStoreContract(

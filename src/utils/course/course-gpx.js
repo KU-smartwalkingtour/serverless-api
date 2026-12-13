@@ -1,10 +1,6 @@
-const { gpx } = require('@tmcw/togeojson');
-const { DOMParser } = require('@xmldom/xmldom');
-const {
-  S3Client,
-  GetObjectCommand,
-} = require('@aws-sdk/client-s3');
+const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { logger } = require('../logger');
+const { parseGpxCoordinates } = require('./gpx-coordinates');
 
 const s3Client = new S3Client({ region: 'ap-northeast-2' });
 const GPX_PREFIX = 'gpx_files/';
@@ -28,43 +24,7 @@ const streamToString = (stream) =>
 
 const getCoordinatesFromGpx = async (gpxFileContent) => {
   try {
-    const doc = new DOMParser().parseFromString(gpxFileContent, 'text/xml');
-    const geojson = gpx(doc);
-
-    const rows = [];
-
-    // Extract coordinates from GeoJSON features
-    geojson.features.forEach((feature) => {
-      const geometry = feature.geometry;
-
-      if (geometry.type === 'Point') {
-        // [lon, lat]
-        rows.push({
-          lat: parseFloat(geometry.coordinates[1].toFixed(6)),
-          lon: parseFloat(geometry.coordinates[0].toFixed(6)),
-        });
-      } else if (geometry.type === 'LineString') {
-        // Array of [lon, lat]
-        geometry.coordinates.forEach((coord) => {
-          rows.push({
-            lat: parseFloat(coord[1].toFixed(6)),
-            lon: parseFloat(coord[0].toFixed(6)),
-          });
-        });
-      } else if (geometry.type === 'MultiLineString') {
-        // Array of LineStrings
-        geometry.coordinates.forEach((line) => {
-          line.forEach((coord) => {
-            rows.push({
-              lat: parseFloat(coord[1].toFixed(6)),
-              lon: parseFloat(coord[0].toFixed(6)),
-            });
-          });
-        });
-      }
-    });
-
-    return rows;
+    return parseGpxCoordinates(gpxFileContent);
   } catch (error) {
     logger.error(`GPX parsing failed: ${error.message}`);
     throw error;
@@ -102,20 +62,14 @@ const getCourseCoordinates = async (courseId) => {
       return null;
     }
 
-    logger.info(
-      `S3 GPX fetch success: courseId=${courseId}, size=${gpxContent.length}`
-    );
+    logger.info(`S3 GPX fetch success: courseId=${courseId}, size=${gpxContent.length}`);
 
     const coordinates = await getCoordinatesFromGpx(gpxContent);
-    logger.info(
-      `GPX parsing success: courseId=${courseId}, points=${coordinates.length}`
-    );
+    logger.info(`GPX parsing success: courseId=${courseId}, points=${coordinates.length}`);
 
     return coordinates;
   } catch (error) {
-    logger.error(
-      `getCourseCoordinates failed: courseId=${courseId}, error=${error.message}`
-    );
+    logger.error(`getCourseCoordinates failed: courseId=${courseId}, error=${error.message}`);
     throw error;
   }
 };
