@@ -19,12 +19,15 @@
  *   failNextTransaction(error)는 다음 트랜잭션 한 번을 그 오류로 실패시킨다(쓰기 없음).
  * - #59: BatchWriteCommand(DeleteRequest·PutRequest, 조건 없음). 요청마다 따로 적용한다.
  *   leaveUnprocessed(count)는 다음 배치 한 번에서 마지막 count개를 적용하지 않고 UnprocessedItems로 돌려준다.
+ * - #65: BatchGetCommand(Keys만, 미처리 키 없음). failNext(kind, tableName, error)는 그 테이블의 다음
+ *   kind 명령(Get·Put·Delete·Update·Query·BatchWrite·BatchGet) 한 번을 쓰기 없이 그 오류로 실패시킨다.
  */
 const {
   ConditionalCheckFailedException,
   TransactionCanceledException,
 } = require('@aws-sdk/client-dynamodb');
 const {
+  BatchGetCommand,
   BatchWriteCommand,
   DeleteCommand,
   GetCommand,
@@ -261,6 +264,15 @@ function createFakeTables({ client, tables }) {
   const states = new Map(Object.entries(tables).map(([name, def]) => [name, makeTableState(def)]));
   const pendingTransactionFailures = [];
   const pendingUnprocessed = [];
+  const pendingFailures = [];
+
+  /** failNext로 예약한 실패가 이 명령에 해당하면 꺼내서 던진다. */
+  const injectFailure = (kind, tableNames) => {
+    const index = pendingFailures.findIndex(
+      (f) => f.kind === kind && tableNames.includes(f.tableName),
+    );
+    if (index !== -1) throw pendingFailures.splice(index, 1)[0].error;
+  };
 
   const stateOf = (input) => {
     const state = states.get(input.TableName);
@@ -270,6 +282,7 @@ function createFakeTables({ client, tables }) {
   const single = (kind) => async (input) => {
     const state = stateOf(input);
     await Promise.resolve();
+    injectFailure(kind, [input.TableName]);
     const op = state.write[kind](input);
     if (!op.check()) throw conditionFailed();
     const result = op.apply();
@@ -282,6 +295,7 @@ function createFakeTables({ client, tables }) {
   mock.on(GetCommand).callsFake(async (input) => {
     const state = stateOf(input);
     await Promise.resolve();
+    injectFailure('Get', [input.TableName]);
     return state.get(input);
   });
   mock.on(PutCommand).callsFake(single('Put'));
@@ -290,7 +304,20 @@ function createFakeTables({ client, tables }) {
   mock.on(QueryCommand).callsFake(async (input) => {
     const state = stateOf(input);
     await Promise.resolve();
+    injectFailure('Query', [input.TableName]);
     return state.query(input);
+  });
+
+  mock.on(BatchGetCommand).callsFake(async (input) => {
+    await Promise.resolve();
+    injectFailure('BatchGet', Object.keys(input.RequestItems));
+    const Responses = {};
+    for (const [TableName, { Keys }] of Object.entries(input.RequestItems)) {
+      if (Keys.length > 100) throw new Error('BatchGetItem은 키 100개까지다');
+      const state = stateOf({ TableName });
+      Responses[TableName] = Keys.map((Key) => state.get({ Key }).Item).filter(Boolean);
+    }
+    return { Responses, UnprocessedKeys: {} };
   });
 
   mock.on(TransactWriteCommand).callsFake(async (input) => {
@@ -313,6 +340,7 @@ function createFakeTables({ client, tables }) {
 
   mock.on(BatchWriteCommand).callsFake(async (input) => {
     await Promise.resolve();
+    injectFailure('BatchWrite', Object.keys(input.RequestItems));
     const requests = Object.entries(input.RequestItems).flatMap(([TableName, list]) => {
       if (list.length > 25) throw new Error('BatchWriteItem은 요청 25개까지다');
       return list.map((request) => ({ TableName, request }));
@@ -342,6 +370,7 @@ function createFakeTables({ client, tables }) {
     },
     failNextTransaction: (error) => pendingTransactionFailures.push(error),
     leaveUnprocessed: (count) => pendingUnprocessed.push(count),
+    failNext: (kind, tableName, error) => pendingFailures.push({ kind, tableName, error }),
     restore: () => mock.restore(),
   };
 }
