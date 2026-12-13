@@ -3,7 +3,9 @@
  *
  * 포트:
  *   get(userId)                   → Profile | null
+ *   findByEmail(email)            → { id, email, nickname } | null   기존 EmailIndex 조회 (#47)
  *   create(profile)               → Profile   조건부·멱등. 이미 있으면 덮어쓰지 않고 저장된 프로필을 돌려준다
+ *                                   포트 입력({ userId })과 AS-IS register DB 행({ user_id, sort_key }) 둘 다 받는다
  *   update({ userId, changes }) → 설정 5개. 허용 필드 외 변경은 ValidationError
  *   deactivate({ userId, at }) → 프로필과 is_active=false, deleted_at=at
  * #115 조회는 공개 프로필 6개 필드만 반환한다.
@@ -36,6 +38,23 @@ const settings = (overrides = {}) => ({
 });
 const published = (overrides = {}) => ({ email: 'user-a@example.com', ...settings(overrides) });
 
+/** AS-IS register(src/services/authService.js)가 USER_TABLE에 쓰던 행. */
+const registerRow = (overrides = {}) => ({
+  user_id: 'cognito-sub-a',
+  sort_key: 'USER_INFO_ITEM',
+  email: 'new@example.com',
+  nickname: null,
+  is_active: true,
+  created_at: '2026-12-01T09:00:00.000Z',
+  updated_at: '2026-12-01T09:00:00.000Z',
+  deleted_at: null,
+  language: 'ko',
+  distance_unit: 'km',
+  is_dark_mode_enabled: false,
+  allow_location_storage: false,
+  ...overrides,
+});
+
 function describeUserProfileStoreContract(name, makeHarness) {
   describe(`UserProfileStore 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
@@ -53,6 +72,94 @@ function describeUserProfileStoreContract(name, makeHarness) {
 
       expect(created).toStrictEqual(published());
       await expect(store.get('user-a')).resolves.toEqual(created);
+    });
+
+    test('create: AS-IS register의 DB 행(user_id, sort_key)을 그대로 받아 저장한다', async () => {
+      const { store } = await setup();
+      const expected = {
+        email: 'new@example.com',
+        nickname: null,
+        language: 'ko',
+        distance_unit: 'km',
+        is_dark_mode_enabled: false,
+        allow_location_storage: false,
+      };
+
+      await expect(store.create(registerRow())).resolves.toStrictEqual(expected);
+      await expect(store.get('cognito-sub-a')).resolves.toStrictEqual(expected);
+      await expect(store.findByEmail('new@example.com')).resolves.toStrictEqual({
+        id: 'cognito-sub-a',
+        email: 'new@example.com',
+        nickname: null,
+      });
+    });
+
+    test('create: register 행으로 재가입을 요청해도 이미 바꾼 설정을 초기화하지 않는다', async () => {
+      const { store } = await setup();
+      await store.create(registerRow());
+      const changes = { nickname: '산책러', language: 'en', is_dark_mode_enabled: true };
+      await store.update({ userId: 'cognito-sub-a', changes });
+
+      const again = await store.create(registerRow({ created_at: '2026-12-09T00:00:00.000Z' }));
+
+      const expected = {
+        email: 'new@example.com',
+        nickname: '산책러',
+        language: 'en',
+        distance_unit: 'km',
+        is_dark_mode_enabled: true,
+        allow_location_storage: false,
+      };
+      expect(again).toStrictEqual(expected);
+      await expect(store.get('cognito-sub-a')).resolves.toStrictEqual(expected);
+    });
+
+    test.each([
+      ['사용자 ID 없음', { email: 'a@example.com' }],
+      ['빈 사용자 ID', { userId: '', email: 'a@example.com' }],
+      ['userId와 user_id 불일치', { userId: 'user-a', user_id: 'user-b' }],
+      ['프로필이 아닌 sort_key', { user_id: 'user-a', sort_key: 'TOKEN#1' }],
+    ])('create: %s이면 ValidationError로 거부하고 저장하지 않는다', async (_, input) => {
+      const { store } = await setup();
+
+      await expect(store.create(input)).rejects.toMatchObject({ name: 'ValidationError' });
+
+      await expect(store.get('user-a')).resolves.toBeNull();
+      await expect(store.get('user-b')).resolves.toBeNull();
+    });
+
+    test('findByEmail: 없는 이메일은 null을 반환한다', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+
+      await expect(store.findByEmail('nobody@example.com')).resolves.toBeNull();
+    });
+
+    test('findByEmail: 이메일로 찾은 사용자의 id, email, nickname만 반환한다', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+      await store.create(profile({ userId: 'user-b', email: 'user-b@example.com', nickname: 'B' }));
+
+      await expect(store.findByEmail('user-b@example.com')).resolves.toStrictEqual({
+        id: 'user-b',
+        email: 'user-b@example.com',
+        nickname: 'B',
+      });
+      await expect(store.findByEmail('user-a@example.com')).resolves.toStrictEqual({
+        id: 'user-a',
+        email: 'user-a@example.com',
+        nickname: '걷는사람',
+      });
+    });
+
+    test('findByEmail: AS-IS login처럼 비활성 사용자도 찾는다', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+      await store.deactivate({ userId: 'user-a', at: '2026-12-05T00:00:00.000Z' });
+
+      await expect(store.findByEmail('user-a@example.com')).resolves.toMatchObject({
+        id: 'user-a',
+      });
     });
 
     test('조회는 저장 전용 필드를 빼고 기존 기본값을 적용한다', async () => {
@@ -124,6 +231,19 @@ function describeUserProfileStoreContract(name, makeHarness) {
       const updated = await store.update({ userId: 'user-a', changes: { nickname: '새이름' } });
 
       expect(updated).toEqual(settings({ nickname: '새이름' }));
+    });
+
+    test('허용 필드만 변경: undefined로 준 필드는 바꾸지 않는다', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+
+      const updated = await store.update({
+        userId: 'user-a',
+        changes: { nickname: undefined, language: 'en' },
+      });
+
+      expect(updated).toStrictEqual(settings({ language: 'en' }));
+      await expect(store.get('user-a')).resolves.toStrictEqual(published({ language: 'en' }));
     });
 
     test.each([
