@@ -25,6 +25,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
 
   const functions = {};
   const layers = {};
+  const apis = {};
   const layerOptions = {};
   const routes = [];
   const tables = {};
@@ -66,7 +67,8 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
         }
       },
       ApiGatewayV2: class {
-        constructor() {
+        constructor(name, args) {
+          apis[name] = args; // #134: CORS 설정 검사
           this.url = 'https://api.example.com';
           this.nodes = { api: { id: 'api-id' } };
         }
@@ -147,7 +149,7 @@ async function loadSstConfig({ stage = 'dev', env = {}, files = {} } = {}) {
 
   const config = sandbox.module.exports.default;
   const outputs = await config.run();
-  return { config, layers, layerOptions, functions, routes, tables, buckets, outputs };
+  return { config, layers, layerOptions, functions, routes, tables, buckets, outputs, apis };
 }
 
 module.exports = { loadSstConfig };

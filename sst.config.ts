@@ -240,7 +240,16 @@ export default $config({
       cors: {
         allowOrigins: ["*"],
         allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allowHeaders: ["Content-Type", "Authorization", "X-Amz-Date", "X-Api-Key"],
+        // #134: Idempotency-Key(#57)를 브라우저도 보낼 수 있게, 출처 상태(#64)와 멱등 경고(#57) 응답 헤더를
+        // 브라우저 JS도 읽을 수 있게 한다. CORS를 켜면 API Gateway가 Lambda 응답의 CORS 헤더를 무시한다.
+        allowHeaders: [
+          "Content-Type",
+          "Authorization",
+          "X-Amz-Date",
+          "X-Api-Key",
+          "Idempotency-Key",
+        ],
+        exposeHeaders: ["X-Source-Status", "X-Idempotency-Warning"],
       },
     });
 
