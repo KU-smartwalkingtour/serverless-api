@@ -31,12 +31,13 @@ $env:MEASURE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runt
    - 패치는 `sst.config.ts`에 `triggers.postConfirmation`을 넣는다. 함께 `measure-tmp/failingPostConfirmation.js`(항상 throw)를 만든다.
 2. 새 이메일로 `POST /auth/register`를 부른다.
    - 현재 가입은 확인(`AdminConfirmSignUp`) 실패를 로그만 남기고 201을 돌려준다.
-   - `sst dev` 출력에 `measure-tmp: failing post confirmation`이 보이면 트리거가 실행된 것이다.
-3. 같은 계정으로 `POST /auth/login`을 부른다.
-   - 200이면 트리거가 실패해도 **확인이 유지된다**(되돌려지지 않음).
-   - 401 "이메일 인증이 완료되지 않았습니다."이면 **확인이 되돌려진다**.
-   - 선택: 읽기 전용 `aws cognito-idp admin-get-user --user-pool-id <개인 풀> --username <이메일> --query UserStatus`로 `CONFIRMED`·`UNCONFIRMED`를 본다.
-4. 패치를 되돌리고(`git apply -R`) `sst dev`를 다시 켜서 트리거를 뗀다.
+   - 가입 응답의 `userConfirmed`는 항상 `true`라 근거가 되지 않는다. `sst dev` 출력에 트리거 로그가 보이지 않을 수도 있다(실측 때 보이지 않았다).
+3. 같은 계정으로 `POST /auth/login`을 부르고, 읽기 전용 Cognito 조회(AdminGetUser)로 `UserStatus`와 `email_verified`를 본다.
+   - 가입 코드는 확인 호출이 실패하면 다음 단계(`email_verified=true`)를 건너뛴다. 그래서 `email_verified=false`가 트리거 실패의 근거다. `true`면 트리거가 실행되지 않은 것이라 측정이 무효다.
+   - `CONFIRMED`와 로그인 200이면 트리거가 실패해도 **확인이 유지된다**(되돌려지지 않음).
+   - `UNCONFIRMED`와 401 "이메일 인증이 완료되지 않았습니다."이면 **확인이 되돌려진다**.
+   - 트리거가 붙었는지는 읽기 전용 DescribeUserPool의 `LambdaConfig.PostConfirmation`으로 본다.
+4. 패치를 되돌리고(`git apply -R`), `sst dev`가 다시 만든 `sst-env.d.ts`도 되돌린다(`git restore sst-env.d.ts`). `sst dev`를 다시 켜서 트리거를 떼고, `LambdaConfig.PostConfirmation`이 없는지(`None`) 확인한다.
 
 ## ② GSI 반영 시간
 
@@ -71,6 +72,6 @@ node scripts/measure/safety-latency.js --samples 20 --repeat 5
 
 | 항목 | 측정 일시 | 결과 | 결정 |
 |---|---|---|---|
-| ① 트리거 실패 | | | |
-| ② GSI 반영 시간 | | | |
+| ① 트리거 실패 | 2026-12-13 | 트리거가 붙은 상태에서 가입한 계정이 `CONFIRMED`, `email_verified=false`, 로그인 200. 같은 풀의 다른 계정은 모두 `email_verified=true`다. 확인 호출이 트리거 실패로 예외를 던졌지만 계정은 확인된 채 남았다 | **트리거가 실패해도 Cognito 확인은 되돌려지지 않는다.** #58은 "확인된 계정 + 프로필 없음"을 전제로 보정 경로(로그인·프로필 조회 때 생성)를 반드시 두고, 트리거를 멱등으로 만든다 |
+| ② GSI 반영 시간 | 2026-12-13 | 30회 모두 첫 재조회(조회 응답 직후 목록 1회 호출)에서 반영됨(`firstPollHitRate` 1, 오류 0). 측정값 p50 269ms, p95 360ms, 최대 1790ms는 목록 호출 한 번의 시간과 같은 수준(`viewMs` p50 266ms)이라 GSI 반영 자체는 그보다 짧다 | 서버 쪽 재시도는 두지 않는다. "직후 목록 반영"은 1초 안의 재조회로 충분하다(#55) |
 | ③ P4 응답 시간 | | | |
