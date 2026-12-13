@@ -3,14 +3,15 @@ const { ERROR_CODES } = require('../../../../src/utils/error');
 const { logger } = require('../../../../src/utils/logger');
 const { ProviderUnavailable } = require('../../ports/ProviderUnavailable');
 const { requestConfig } = require('../requestOptions');
+const { toKmaGrid } = require('./grid');
 
 /**
  * 기상청 API허브 초단기예보 어댑터 (WeatherProvider).
  * 좌표를 격자(nx, ny)로 바꾼 뒤 초단기예보를 받아 시각별 ForecastSlot으로 번역한다.
  * 기존 src/utils/weather.js의 getNxNy, getWeatherSummary를 옮겼다.
+ * #143: 격자 변환은 기상청 API를 부르지 않고 코드 안에서 계산한다(grid.js). 외부 호출은 예보 조회 1번이다.
  */
 
-const GRID_URL = 'https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat';
 const FORECAST_URL =
   'https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst';
 
@@ -73,13 +74,13 @@ class KmaAdapter {
   }
 
   /**
-   * 격자 변환과 예보 조회가 같은 요청 기한(options.deadlineAt)을 나눠 쓴다.
+   * 예보 조회 한 번이 요청 기한(options.deadlineAt)을 쓴다.
    * @param {import('../../ports').Location} location
    * @param {import('../../ports').ProviderCallOptions} [options]
    * @returns {Promise<import('../../ports').ForecastSlot[]>}
    */
   async getForecast({ lon, lat }, options = {}) {
-    const { nx, ny } = await this.toGrid(lon, lat, options);
+    const { nx, ny } = this.toGrid(lon, lat);
     const { base_date, base_time } = forecastBaseTime(this.now());
     logger.debug(`API params: base_date=${base_date}, base_time=${base_time}`);
 
@@ -126,8 +127,8 @@ class KmaAdapter {
     }
   }
 
-  /** WGS84 좌표 → 기상청 격자 */
-  async toGrid(lon, lat, options = {}) {
+  /** WGS84 좌표 → 기상청 격자. 외부 호출 없이 계산한다(#143). */
+  toGrid(lon, lat) {
     if (!this.authKey) {
       // 설정 누락은 외부 장애가 아니다. reason 'config'이면 HTTP 경계가 503으로 바꾸지 않는다(#64).
       throw new ProviderUnavailable('weather', {
@@ -137,44 +138,15 @@ class KmaAdapter {
         reason: 'config',
       });
     }
-
-    const config = requestConfig('weather', { lon, lat, help: 0, authKey: this.authKey }, options);
-    try {
-      const response = await this.http.get(GRID_URL, config);
-
-      const data = response.data;
-      if (typeof data === 'object' && data !== null && data.result) {
-        if (data.result.status !== 200) {
-          throw unavailable(ERROR_CODES.KMA_API_ERROR, data.result.status, {
-            message: `KMA NX/NY API Error: ${data.result.message}`,
-          });
-        }
-      }
-
-      // 세 번째 줄이 "lon, lat, x, y"
-      const lines = data.split('\n');
-      if (lines.length >= 3) {
-        const parts = lines[2].split(/,\s*/);
-        if (parts.length >= 4) {
-          const nx = parseInt(parts[2], 10);
-          const ny = parseInt(parts[3], 10);
-          logger.debug(`Converted coords to grid: nx=${nx}, ny=${ny}`);
-          return { nx, ny };
-        }
-      }
+    const grid = toKmaGrid(lon, lat);
+    if (!grid) {
+      // 전에는 격자 API가 해석할 수 없는 응답을 줘 같은 오류(KMA_API_ERROR 500)가 났다.
       throw unavailable(ERROR_CODES.KMA_API_ERROR, 500, {
-        message: 'Invalid response format from NX/NY conversion API',
+        message: 'Invalid coordinates for KMA grid conversion',
       });
-    } catch (error) {
-      if (ProviderUnavailable.is(error)) throw error;
-      logger.error(`nx/ny coord error: ${error.message}`);
-      throw unavailable(
-        ERROR_CODES.KMA_API_ERROR,
-        500,
-        { message: error.message || 'Error fetching nx/ny coordinates' },
-        error,
-      );
     }
+    logger.debug(`Converted coords to grid: nx=${grid.nx}, ny=${grid.ny}`);
+    return grid;
   }
 }
 

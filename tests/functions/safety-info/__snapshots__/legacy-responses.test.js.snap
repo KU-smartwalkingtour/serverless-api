@@ -297,15 +297,6 @@ exports[`GET /weather (통합) 날씨 성공, 대기질 hourly 없음 → airQua
     {
       "params": {
         "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
         "base_date": "20261210",
         "base_time": "2000",
         "dataType": "JSON",
@@ -346,15 +337,6 @@ exports[`GET /weather (통합) 날씨 실패(resultCode 03), 대기질 성공 �
         "timezone": "Asia/Seoul",
       },
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
     },
     {
       "params": {
@@ -406,15 +388,6 @@ exports[`GET /weather (통합) 날씨·대기질 모두 성공 1`] = `
         "timezone": "Asia/Seoul",
       },
       "url": "https://air-quality-api.open-meteo.com/v1/air-quality",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
     },
     {
       "params": {
@@ -475,20 +448,28 @@ exports[`GET /weather (통합) 둘 다 실패 → 503 WEATHER_API_ERROR 1`] = `
     {
       "params": {
         "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
       },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
     {
       "params": {
         "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
+        "base_date": "20261210",
+        "base_time": "2000",
+        "dataType": "JSON",
+        "numOfRows": 1000,
+        "nx": 62,
+        "ny": 126,
+        "pageNo": 1,
       },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
+      "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
     },
   ],
   "sourceStatus": "weather=unavailable, airQuality=unavailable",
@@ -647,15 +628,6 @@ exports[`GET /weather/summary 45분 이후에는 같은 시각을 base_time으�
   {
     "params": {
       "authKey": "test-kma-key",
-      "help": 0,
-      "lat": "37.541",
-      "lon": "127.077",
-    },
-    "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-  },
-  {
-    "params": {
-      "authKey": "test-kma-key",
       "base_date": "20261210",
       "base_time": "2100",
       "dataType": "JSON",
@@ -667,71 +639,6 @@ exports[`GET /weather/summary 45분 이후에는 같은 시각을 base_time으�
     "url": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getUltraSrtFcst",
   },
 ]
-`;
-
-exports[`GET /weather/summary 격자 변환 네트워크 오류 → 503 KMA_API_ERROR 1`] = `
-{
-  "body": {
-    "error": {
-      "code": "KMA_API_ERROR",
-      "details": {
-        "message": "timeout of 0ms",
-      },
-      "message": "기상청 API 호출 중 오류가 발생했습니다.",
-    },
-    "timestamp": "<timestamp>",
-  },
-  "calls": [
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-  ],
-  "sourceStatus": "weather=unavailable",
-  "statusCode": 503,
-}
-`;
-
-exports[`GET /weather/summary 격자 변환 응답 형식 오류 → 503 KMA_API_ERROR 1`] = `
-{
-  "body": {
-    "error": {
-      "code": "KMA_API_ERROR",
-      "details": {
-        "message": "Invalid response format from NX/NY conversion API",
-      },
-      "message": "기상청 API 호출 중 오류가 발생했습니다.",
-    },
-    "timestamp": "<timestamp>",
-  },
-  "calls": [
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-  ],
-  "sourceStatus": "weather=unavailable",
-  "statusCode": 503,
-}
 `;
 
 exports[`GET /weather/summary 성공: 시각별로 묶은 예보 배열 1`] = `
@@ -767,15 +674,6 @@ exports[`GET /weather/summary 성공: 시각별로 묶은 예보 배열 1`] = `
     {
       "params": {
         "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
         "base_date": "20261210",
         "base_time": "2000",
         "dataType": "JSON",
@@ -805,24 +703,6 @@ exports[`GET /weather/summary 예보 HTTP 오류 → 503 WEATHER_API_ERROR 1`] =
     "timestamp": "<timestamp>",
   },
   "calls": [
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
     {
       "params": {
         "authKey": "test-kma-key",
@@ -871,15 +751,6 @@ exports[`GET /weather/summary 예보 resultCode 03 → 503 WEATHER_API_ERROR 1`]
     {
       "params": {
         "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
-    {
-      "params": {
-        "authKey": "test-kma-key",
         "base_date": "20261210",
         "base_time": "2000",
         "dataType": "JSON",
@@ -909,15 +780,6 @@ exports[`GET /weather/summary 예보 응답 header 없음 → 503 WEATHER_API_ER
     "timestamp": "<timestamp>",
   },
   "calls": [
-    {
-      "params": {
-        "authKey": "test-kma-key",
-        "help": 0,
-        "lat": "37.541",
-        "lon": "127.077",
-      },
-      "url": "https://apihub.kma.go.kr/api/typ01/cgi-bin/url/nph-dfs_xy_lonlat",
-    },
     {
       "params": {
         "authKey": "test-kma-key",

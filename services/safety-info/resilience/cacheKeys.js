@@ -22,7 +22,7 @@ const kstHour = (nowMs) => new Date(nowMs + KST_OFFSET_MS).toISOString().slice(0
 const limit = (key) => (key && key.length <= MAX_KEY_LENGTH ? key : null);
 
 /**
- * 날씨: 좌표 칸 + 기상청 발표 시각. 격자(nx, ny)는 기상청 API로만 얻으므로 키에 쓰지 않는다.
+ * 날씨: 좌표 칸 + 기상청 발표 시각. 격자(nx, ny)는 #143부터 로컬 계산이지만, 키 형식을 바꾸면 기존 캐시와 stale 키가 어긋나므로 좌표 칸을 그대로 쓴다.
  * 그래야 캐시 적중 때 외부 호출이 0번이다.
  */
 const weatherKey = (location, nowMs) => {

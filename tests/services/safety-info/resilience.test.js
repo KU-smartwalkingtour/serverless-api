@@ -71,7 +71,9 @@ const fakeHttp = (routes) => {
   return { get, calls };
 };
 
-const kmaRoutes = { [f.KMA_GRID_URL]: f.kmaGridText, [f.KMA_FCST_URL]: f.kmaFcstOk };
+// #143: 격자 변환은 로컬 계산이라 기상청은 예보 조회만 부른다.
+const kmaRoutes = { [f.KMA_FCST_URL]: f.kmaFcstOk };
+const urls = (http) => http.calls.map((c) => c.url);
 
 /** 실제 어댑터 + 실제 래퍼 조립. 시계는 jest 가짜 시계(Date.now)를 쓴다. */
 const build = ({ weatherHttp, airHttp, medicalHttp, cache = null, breakers = newBreakers() }) =>
@@ -100,10 +102,7 @@ afterEach(() => {
 
 describe('요청 기한 3초 (QR3.1)', () => {
   test('외부 API 하나가 10초 지연돼도 3초에 나머지 정보로 응답한다', async () => {
-    const weatherHttp = fakeHttp({
-      [f.KMA_GRID_URL]: { delayMs: 10_000, data: f.kmaGridText },
-      [f.KMA_FCST_URL]: f.kmaFcstOk,
-    });
+    const weatherHttp = fakeHttp({ [f.KMA_FCST_URL]: { delayMs: 10_000, data: f.kmaFcstOk } });
     const providers = build({ weatherHttp });
     const started = Date.now();
 
@@ -120,11 +119,10 @@ describe('요청 기한 3초 (QR3.1)', () => {
     expect(result.airQuality).toMatchObject({ pm10: 31.4, grade: 2 });
   });
 
-  test('기한이 지나면 외부 호출을 끊고 timeout으로 실패한다 (axios timeout도 남은 시간)', async () => {
-    const weatherHttp = fakeHttp({
-      [f.KMA_GRID_URL]: { delayMs: 10_000, data: f.kmaGridText },
-    });
+  test('계속 멈추면 시도당 timeout으로 한 번 끊고 재시도한 뒤 3초에 timeout으로 실패한다', async () => {
+    const weatherHttp = fakeHttp({ [f.KMA_FCST_URL]: { delayMs: 10_000, data: f.kmaFcstOk } });
     const { weatherProvider } = build({ weatherHttp });
+    const started = Date.now();
 
     const pending = weatherProvider.getForecast(LOC).catch((e) => e);
     await jest.advanceTimersByTimeAsync(SETTINGS.budgetMs);
@@ -133,27 +131,29 @@ describe('요청 기한 3초 (QR3.1)', () => {
     expect(error).toBeInstanceOf(ProviderUnavailable);
     expect(error).toMatchObject({
       reason: 'timeout',
+      transient: false, // 요청 기한 자체가 지났다
       code: ERROR_CODES.WEATHER_API_ERROR,
       statusCode: 500,
     });
-    expect(weatherHttp.calls[0].config.timeout).toBe(SETTINGS.budgetMs);
-    expect(weatherHttp.calls[0].config.signal.aborted).toBe(true);
+    expect(Date.now() - started).toBe(SETTINGS.budgetMs);
+    // 1차: 시도당 1.5초. 대기 200ms 뒤 2차: 남은 1.3초(시도당 timeout보다 짧아 요청 기한이 끝)
+    const retryDelay = SETTINGS.retryBaseDelayMs; // random 0.5 → 1배
+    expect(weatherHttp.calls.map((c) => c.config.timeout)).toEqual([
+      SETTINGS.attemptTimeoutMs,
+      SETTINGS.budgetMs - SETTINGS.attemptTimeoutMs - retryDelay,
+    ]);
+    expect(weatherHttp.calls.every((c) => c.config.signal.aborted)).toBe(true);
   });
 
-  test('격자 변환과 예보 조회는 같은 기한을 나눠 쓴다', async () => {
-    const weatherHttp = fakeHttp({
-      [f.KMA_GRID_URL]: { delayMs: 1_000, data: f.kmaGridText },
-      [f.KMA_FCST_URL]: f.kmaFcstOk,
-    });
+  test('격자 변환은 외부 호출 없이 계산하고 예보 조회만 1번 부른다 (#143)', async () => {
+    const weatherHttp = fakeHttp(kmaRoutes);
     const { weatherProvider } = build({ weatherHttp });
 
-    const pending = weatherProvider.getForecast(LOC);
-    await jest.advanceTimersByTimeAsync(1_000);
-    await pending;
+    await weatherProvider.getForecast(LOC);
 
-    const [grid, forecast] = weatherHttp.calls;
-    expect(grid.config.timeout).toBe(3_000);
-    expect(forecast.config.timeout).toBe(2_000);
+    expect(urls(weatherHttp)).toEqual([f.KMA_FCST_URL]);
+    expect(weatherHttp.calls[0].config.params).toMatchObject({ nx: 62, ny: 126 });
+    expect(weatherHttp.calls[0].config.timeout).toBe(SETTINGS.attemptTimeoutMs);
   });
 
   test('withDeadline은 이미 지난 기한이면 부르지 않는다', async () => {
@@ -163,6 +163,82 @@ describe('요청 기한 3초 (QR3.1)', () => {
       reason: 'timeout',
     });
     expect(inner.calls).toEqual([]);
+  });
+});
+
+describe('시도당 timeout (#143)', () => {
+  test('1차 시도가 멈추면 1.5초에 끊고 재시도해 기한 안에 성공한다', async () => {
+    const weatherHttp = fakeHttp({
+      [f.KMA_FCST_URL]: (_config, n) =>
+        n === 1 ? { delayMs: 10_000, data: f.kmaFcstOk } : f.kmaFcstOk,
+    });
+    const { weatherProvider } = build({ weatherHttp });
+    const started = Date.now();
+
+    const pending = weatherProvider.getForecast(LOC);
+    await jest.advanceTimersByTimeAsync(SETTINGS.attemptTimeoutMs + SETTINGS.retryBaseDelayMs);
+    const slots = await pending;
+
+    expect(slots.length).toBeGreaterThan(0);
+    expect(Date.now() - started).toBe(SETTINGS.attemptTimeoutMs + SETTINGS.retryBaseDelayMs);
+    expect(weatherHttp.calls).toHaveLength(2);
+    expect(weatherHttp.calls[0].config.signal.aborted).toBe(true);
+  });
+
+  test('시도당 timeout으로 끊긴 실패는 재시도 대상(transient), 요청 기한으로 끊긴 실패는 아니다', async () => {
+    const hang = {
+      getForecast: (_loc, { signal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(canceled()));
+        }),
+    };
+    const wrapped = withDeadline('WeatherProvider', hang, {
+      provider: 'weather',
+      budgetMs: 3000,
+      attemptTimeoutMs: 1500,
+    });
+
+    const byAttempt = wrapped.getForecast(LOC, {}).catch((e) => e);
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(await byAttempt).toMatchObject({ reason: 'timeout', transient: true });
+
+    // 남은 기한(1초)이 시도당 timeout(1.5초)보다 짧으면 기한이 우선이고 재시도 대상이 아니다.
+    const byDeadline = wrapped.getForecast(LOC, { deadlineAt: Date.now() + 1000 }).catch((e) => e);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(await byDeadline).toMatchObject({ reason: 'timeout', transient: false });
+  });
+
+  test('안쪽에는 시도의 기한을 넘겨 axios timeout도 같은 시각에 끝난다', async () => {
+    const seen = [];
+    const inner = { getForecast: async (_loc, options) => seen.push(options.deadlineAt) && [] };
+    const wrapped = withDeadline('WeatherProvider', inner, {
+      provider: 'weather',
+      budgetMs: 3000,
+      attemptTimeoutMs: 1500,
+    });
+    await wrapped.getForecast(LOC, {});
+    await wrapped.getForecast(LOC, { deadlineAt: Date.now() + 1000 });
+    expect(seen).toEqual([Date.now() + 1500, Date.now() + 1000]);
+  });
+
+  test('재시도할 시간이 모자라면 시도당 timeout 뒤 바로 실패한다', async () => {
+    const weatherHttp = fakeHttp({ [f.KMA_FCST_URL]: { delayMs: 10_000, data: f.kmaFcstOk } });
+    const { weatherProvider } = build({ weatherHttp });
+    // 남은 1.7초: 1차 1.5초 뒤 0.2초 남음 < 대기 0.2초 + 최소 시도 0.3초
+    const pending = weatherProvider
+      .getForecast(LOC, { deadlineAt: Date.now() + 1700 })
+      .catch((e) => e);
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(await pending).toMatchObject({ reason: 'timeout' });
+    expect(weatherHttp.calls).toHaveLength(1);
+  });
+
+  test('시도당 timeout이 없으면 전처럼 남은 기한 전체를 한 시도에 쓴다', async () => {
+    const seen = [];
+    const inner = { getForecast: async (_loc, options) => seen.push(options.deadlineAt) && [] };
+    const wrapped = withDeadline('WeatherProvider', inner, { provider: 'weather', budgetMs: 3000 });
+    await wrapped.getForecast(LOC, {});
+    expect(seen).toEqual([Date.now() + 3000]);
   });
 });
 
@@ -211,10 +287,10 @@ describe('재시도 (일시 오류만 1회)', () => {
   });
 
   test('응답 형식 오류(일시 오류 아님) → 다시 부르지 않는다', async () => {
-    const http = fakeHttp({ [f.KMA_GRID_URL]: '#START7777\n' });
+    const http = fakeHttp({ [f.KMA_FCST_URL]: {} });
     const { weatherProvider } = build({ weatherHttp: http });
     await expect(weatherProvider.getForecast(LOC)).rejects.toMatchObject({
-      code: ERROR_CODES.KMA_API_ERROR,
+      code: ERROR_CODES.WEATHER_API_ERROR,
     });
     expect(http.calls).toHaveLength(1);
   });
@@ -357,7 +433,7 @@ describe('Circuit Breaker (연속 5회 실패 → 30초 차단)', () => {
   });
 
   test('조립된 Provider: 기한 초과도 실패로 세어 5번 뒤 차단한다', async () => {
-    const weatherHttp = fakeHttp({ [f.KMA_GRID_URL]: { delayMs: 10_000, data: '' } });
+    const weatherHttp = fakeHttp({ [f.KMA_FCST_URL]: { delayMs: 10_000, data: '' } });
     const { weatherProvider } = build({ weatherHttp });
     for (let i = 0; i < 5; i += 1) {
       const p = weatherProvider.getForecast(LOC).catch((e) => e);
@@ -367,7 +443,8 @@ describe('Circuit Breaker (연속 5회 실패 → 30초 차단)', () => {
     await expect(weatherProvider.getForecast(LOC)).rejects.toMatchObject({
       reason: 'circuit_open',
     });
-    expect(weatherHttp.calls).toHaveLength(5);
+    // 요청마다 시도당 timeout 1회 + 재시도 1회(#143). 차단 뒤에는 부르지 않는다.
+    expect(weatherHttp.calls).toHaveLength(10);
   });
 });
 
@@ -383,8 +460,8 @@ describe('캐시 (Cache-Aside)', () => {
     const callsAfterFirst = weatherHttp.calls.length + airHttp.calls.length;
     const second = await run({ lon: '127.0771', lat: '37.5412' }); // 같은 칸(0.01°)
 
-    expect(callsAfterFirst).toBe(3); // 격자, 예보, 대기질
-    expect(weatherHttp.calls.length + airHttp.calls.length).toBe(3);
+    expect(callsAfterFirst).toBe(2); // 예보, 대기질 (#143: 격자는 로컬 계산)
+    expect(weatherHttp.calls.length + airHttp.calls.length).toBe(2);
     expect(second).toEqual(first);
   });
 
