@@ -49,26 +49,19 @@ describeUserProfileStoreContract('InMemoryUserProfileStore', () => ({
 const { describeUserActivityPortsContract } = require('./userActivityPorts.contract');
 const { InMemoryUserLocationStore } = require('data-access/adapters/memory/InMemoryUserLocationStore');
 const { InMemoryAuthTokenStore } = require('data-access/adapters/memory/InMemoryAuthTokenStore');
-const {
-  InMemoryPasswordCredentialStore,
-} = require('data-access/adapters/memory/InMemoryPasswordCredentialStore');
 
 describeUserActivityPortsContract('메모리 구현', () => {
   const activities = new Map();
   const authTokenStore = new InMemoryAuthTokenStore();
-  const passwordCredentialStore = new InMemoryPasswordCredentialStore();
   const walkLog = new InMemoryWalkLog({ activities });
   return {
     walkLog,
     userLocationStore: new InMemoryUserLocationStore({ activities }),
     authTokenStore,
-    passwordCredentialStore,
     seed: {
       activity: (row) => activities.set(row.user_id, structuredClone(row)),
       stats: (row) => walkLog.stats.set(row.user_id, structuredClone(row)),
       token: (row) => authTokenStore.tokens.push(structuredClone(row)),
-      password: (row) =>
-        passwordCredentialStore.rows.set(row.user_id, { passwordHash: row.password_hash }),
     },
     inspect: {
       activity: (userId) => activities.get(userId),

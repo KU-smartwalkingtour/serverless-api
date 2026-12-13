@@ -1,5 +1,4 @@
 // API 스냅샷 테스트용 고정 데이터. 실제 운영 데이터·실제 외부 API 응답이 아니라 모양만 흉내 낸다.
-const bcrypt = require('bcryptjs');
 
 const { COURSE_ID, courseItem, gpxXml } = require('./courses');
 
@@ -57,12 +56,6 @@ const userInfoItem = (userId) => ({
 });
 
 const CURRENT_PASSWORD = 'current-password-1';
-// cost 4: 테스트 속도용. 해시 값은 응답에 나오지 않는다.
-const passwordItem = (userId) => ({
-  user_id: userId,
-  sort_key: 'PASSWORD_ITEM',
-  password_hash: bcrypt.hashSync(CURRENT_PASSWORD, 4),
-});
 
 const activityItem = (userId) => ({
   user_id: userId,
@@ -308,7 +301,6 @@ module.exports = {
   COGNITO_SUB,
   CURRENT_PASSWORD,
   userInfoItem,
-  passwordItem,
   activityItem,
   savedLinks,
   recentLinks,

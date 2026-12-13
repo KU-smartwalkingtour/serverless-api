@@ -8,7 +8,6 @@ const PORTS = Object.freeze({
   SafetyCache: require('./SafetyCache').METHODS,
   UserLocationStore: require('./UserLocationStore').METHODS,
   AuthTokenStore: require('./AuthTokenStore').METHODS,
-  PasswordCredentialStore: require('./PasswordCredentialStore').METHODS,
 });
 
 function assertImplements(portName, impl, methods = PORTS[portName]) {

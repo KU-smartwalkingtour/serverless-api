@@ -109,6 +109,28 @@ exports[`PATCH /user/password 200 정상 1`] = `
 }
 `;
 
+exports[`PATCH /user/password 400 새 비밀번호 정책 위반(#60) 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "details": {
+        "message": "Password did not conform with policy: Password not long enough",
+      },
+      "message": "입력값이 유효하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 400,
+}
+`;
+
 exports[`PATCH /user/password 400 필드 누락 1`] = `
 {
   "body": {
@@ -125,6 +147,28 @@ exports[`PATCH /user/password 400 필드 누락 1`] = `
     "Content-Type": "application/json",
   },
   "statusCode": 400,
+}
+`;
+
+exports[`PATCH /user/password 401 Authorization 헤더 없음(#60) 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "UNAUTHORIZED",
+      "details": {
+        "message": "토큰이 필요합니다.",
+      },
+      "message": "인증되지 않은 요청입니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
 }
 `;
 

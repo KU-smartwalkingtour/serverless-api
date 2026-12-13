@@ -10,7 +10,6 @@ const {
   DynamoDBDocumentClient,
   GetCommand,
   TransactWriteCommand,
-  UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const {
   DynamoWalkLog,
@@ -18,9 +17,6 @@ const {
 } = require('data-access/adapters/dynamo/DynamoWalkLog');
 const { DynamoUserLocationStore } = require('data-access/adapters/dynamo/DynamoUserLocationStore');
 const { DynamoAuthTokenStore } = require('data-access/adapters/dynamo/DynamoAuthTokenStore');
-const {
-  DynamoPasswordCredentialStore,
-} = require('data-access/adapters/dynamo/DynamoPasswordCredentialStore');
 const { describeUserActivityPortsContract } = require('./userActivityPorts.contract');
 const { describeWalkLogContract } = require('./walkLog.contract');
 const { createFakeTable, createFakeTables } = require('./support/fakeDynamoTable');
@@ -84,15 +80,10 @@ const makeHarness = ({ pageSize } = {}) => {
     walkLog: walkLog(),
     userLocationStore: new DynamoUserLocationStore({ client: userClient, tableName: USER_TABLE }),
     authTokenStore: new DynamoAuthTokenStore({ client: authClient, tableName: AUTH_TABLE }),
-    passwordCredentialStore: new DynamoPasswordCredentialStore({
-      client: authClient,
-      tableName: AUTH_TABLE,
-    }),
     seed: {
       activity: (row) => users.put({ ...row, sort_key: 'USER_ACTIVITY_ITEM' }),
       stats: (row) => userCourse.put({ ...row, sort_key: 'STATS' }),
       token: (row) => auth.put(row),
-      password: (row) => auth.put(row),
     },
     inspect: {
       activity: (userId) =>
@@ -279,30 +270,5 @@ describe('#57 DynamoWalkLog의 요청 모양과 재시도', () => {
   test('생성자는 두 테이블 이름을 모두 요구한다', () => {
     expect(() => new DynamoWalkLog({ client: {}, tableName: 't' })).toThrow('legacyTableName');
     expect(() => new DynamoWalkLog({ client: {}, legacyTableName: 'l' })).toThrow('tableName');
-  });
-});
-
-describe('#49 DynamoDB 구현의 요청 모양', () => {
-  let harness;
-  beforeEach(() => {
-    harness = makeHarness();
-  });
-  afterEach(() => harness.cleanup());
-  const inputs = (table, command) =>
-    table.mock.commandCalls(command).map((call) => call.args[0].input);
-
-  test('비밀번호 행은 AUTH_DATA의 PASSWORD_ITEM 키로 읽고 쓴다', async () => {
-    const { passwordCredentialStore: store, auth } = harness;
-    await store.updateHash({ userId: 'u', passwordHash: 'h', at: '2026-12-01T09:00:00.000Z' });
-    await store.getHash('u');
-    const key = { user_id: 'u', sort_key: 'PASSWORD_ITEM' };
-    expect(inputs(auth, UpdateCommand)).toEqual([
-      expect.objectContaining({
-        TableName: AUTH_TABLE,
-        Key: key,
-        UpdateExpression: 'set password_hash = :hash, updated_at = :now',
-      }),
-    ]);
-    expect(inputs(auth, GetCommand)).toEqual([{ TableName: AUTH_TABLE, Key: key }]);
   });
 });

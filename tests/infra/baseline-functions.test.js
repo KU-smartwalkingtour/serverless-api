@@ -202,7 +202,7 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
         grant(table(user), 'GetItem', 'PutItem', 'UpdateItem'),
         grant(table(user) + '/index/EmailIndex', 'Query'),
         grant(table(userCourse), 'Query', 'BatchWriteItem'),
-        grant(table(authData), 'GetItem', 'Query', 'UpdateItem'),
+        grant(table(authData), 'Query', 'UpdateItem'),
         grant(
           'arn:aws:cognito-idp:ap-northeast-2:000000000000:userpool/user-pool-id',
           'cognito-idp:AdminConfirmSignUp',

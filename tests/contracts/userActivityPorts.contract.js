@@ -8,10 +8,10 @@
  *   UserLocationStore.updateCoordinates({ userId, latitude, longitude, at }) → void
  *     활동 행에 위치와 갱신 시각만 쓰고 누적 거리는 유지한다
  *   AuthTokenStore.revokeAll({ userId, at }) → { revoked }  미폐기 TOKEN# 행만 폐기한다
- *   PasswordCredentialStore.getHash(userId) → string|null, updateHash({ userId, passwordHash, at })
+ *   (#60: PasswordCredentialStore는 제거했다. 비밀번호 변경은 Cognito ChangePassword가 한다)
  *
- * 하네스: makeHarness() → { walkLog, userLocationStore, authTokenStore, passwordCredentialStore,
- *   seed: { activity(row), stats(row), token(row), password(row) },
+ * 하네스: makeHarness() → { walkLog, userLocationStore, authTokenStore,
+ *   seed: { activity(row), stats(row), token(row) },
  *   inspect: { activity(userId), stats(userId), tokens(userId) }, cleanup? }
  * seed·inspect는 실제 저장 형식(USER_TABLE·USER_COURSE·AUTH_DATA 행)으로 읽고 쓴다.
  */
@@ -227,20 +227,6 @@ function describeUserActivityPortsContract(name, makeHarness) {
         await expect(authTokenStore.revokeAll({ userId: USER, at: T2 })).resolves.toEqual({
           revoked: 0,
         });
-      });
-    });
-
-    describe('PasswordCredentialStore', () => {
-      test('행이 없거나 해시가 비어 있으면 null, 변경은 사용자별로 해시를 덮어쓴다', async () => {
-        const { passwordCredentialStore: store, seed } = await setup();
-        await expect(store.getHash(USER)).resolves.toBeNull();
-        await seed.password({ user_id: OTHER, sort_key: 'PASSWORD_ITEM', password_hash: '' });
-        await expect(store.getHash(OTHER)).resolves.toBeNull();
-
-        await store.updateHash({ userId: USER, passwordHash: 'hash-1', at: T1 });
-        await store.updateHash({ userId: USER, passwordHash: 'hash-2', at: T2 });
-        await expect(store.getHash(USER)).resolves.toBe('hash-2');
-        await expect(store.getHash(OTHER)).resolves.toBeNull();
       });
     });
   });

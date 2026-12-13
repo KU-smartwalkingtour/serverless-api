@@ -33,7 +33,6 @@ const KNOWN_PORTS = new Set([
   ...Object.keys(PORTS),
   'UserLocationStore',
   'AuthTokenStore',
-  'PasswordCredentialStore',
   'IdentityProvider',
 ]);
 const ADAPTER_PREFIX = /^(Dynamo|InMemory|S3|Cognito)/;
@@ -51,8 +50,9 @@ const ASSEMBLY = {
     ports: ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
   },
   // UserCourseStore는 getCounts와 removeAllForUser(#59 탈퇴 정리)만 쓴다(규칙 5).
+  // #60: 비밀번호 변경이 Cognito ChangePassword로 바뀌어 PasswordCredentialStore를 뺐다.
   'services/identity/handler.js': {
-    ports: ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore', 'PasswordCredentialStore'],
+    ports: ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore'],
     services: ['identity'],
   },
   'services/safety-info/handler.js': { ports: ['SafetyCache'], services: ['safety-info'] },

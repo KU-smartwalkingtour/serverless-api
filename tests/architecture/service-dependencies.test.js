@@ -41,10 +41,7 @@ describe('저장소 전체', () => {
       'services/user-activity/handler.js',
       ['CourseStore', 'UserCourseStore', 'WalkLog', 'UserLocationStore'],
     ],
-    [
-      'services/identity/handler.js',
-      ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore', 'PasswordCredentialStore'],
-    ],
+    ['services/identity/handler.js', ['UserProfileStore', 'UserCourseStore', 'AuthTokenStore']],
     ['services/safety-info/handler.js', []],
   ])('%s 허용 목록은 실제로 직접 조립하는 Layer 포트와 같다', (file, expected) => {
     const ctx = makeContext();
@@ -277,9 +274,9 @@ const VIOLATIONS = [
     '조립 가능 목록 밖 어댑터: DynamoAuthTokenStore (AuthTokenStore)',
   ],
   [
-    'user-activity 핸들러가 비밀번호 저장소 조립',
-    { 'services/user-activity/handler.js': handlerWith('DynamoPasswordCredentialStore') },
-    '조립 가능 목록 밖 어댑터: DynamoPasswordCredentialStore (PasswordCredentialStore)',
+    'user-activity 핸들러가 토큰 저장소 조립',
+    { 'services/user-activity/handler.js': handlerWith('DynamoAuthTokenStore') },
+    '조립 가능 목록 밖 어댑터: DynamoAuthTokenStore (AuthTokenStore)',
   ],
   [
     'user-activity 핸들러가 identity의 Cognito 어댑터 import',
@@ -343,12 +340,9 @@ const VIOLATIONS = [
   [
     'SafetyInfo 핸들러가 비밀번호 저장소 조립',
     {
-      'services/safety-info/handler.js': handlerWith(
-        'DynamoSafetyCache',
-        'DynamoPasswordCredentialStore',
-      ),
+      'services/safety-info/handler.js': handlerWith('DynamoSafetyCache', 'DynamoAuthTokenStore'),
     },
-    '조립 가능 목록 밖 어댑터: DynamoPasswordCredentialStore (PasswordCredentialStore)',
+    '조립 가능 목록 밖 어댑터: DynamoAuthTokenStore (AuthTokenStore)',
   ],
   [
     '확정되지 않은 이름의 포트 어댑터',
@@ -468,7 +462,6 @@ const ALLOWED = [
         'DynamoUserProfileStore',
         'DynamoUserCourseStore',
         'DynamoAuthTokenStore',
-        'DynamoPasswordCredentialStore',
       )}\nrequire('./adapters/cognito/CognitoIdentityProvider');`,
     },
   ],

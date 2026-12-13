@@ -9,6 +9,7 @@ const {
   AdminUpdateUserAttributesCommand,
   AdminDisableUserCommand,
   AdminUserGlobalSignOutCommand,
+  ChangePasswordCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 const { REASONS, IdentityProviderError } = require('../../ports/IdentityProvider');
 
@@ -22,6 +23,9 @@ const REASON_BY_EXCEPTION = Object.freeze({
   LimitExceededException: REASONS.RATE_LIMITED,
   InvalidParameterException: REASONS.INVALID_PARAMETER,
   UserNotConfirmedException: REASONS.USER_NOT_CONFIRMED,
+  // #60: 새 비밀번호가 User Pool 정책에 맞지 않음. 비밀번호 변경만 400으로 바꾸고,
+  // 다른 유스케이스는 toServerError의 기본 분기라 기존처럼 500이다.
+  InvalidPasswordException: REASONS.INVALID_PASSWORD,
 });
 
 const translate = (err) => {
@@ -133,6 +137,17 @@ class CognitoIdentityProvider {
   async signOutEverywhere(userId) {
     await this.#ignoreMissingUser(
       new AdminUserGlobalSignOutCommand({ UserPoolId: this.userPoolId, Username: userId }),
+    );
+  }
+
+  /** #60: Cognito ChangePassword. 사용자 access token으로 부르는 공개 API라 IAM 권한이 필요 없다. */
+  async changePassword({ accessToken, currentPassword, newPassword }) {
+    await this.#send(
+      new ChangePasswordCommand({
+        AccessToken: accessToken,
+        PreviousPassword: currentPassword,
+        ProposedPassword: newPassword,
+      }),
     );
   }
 

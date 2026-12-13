@@ -2,15 +2,11 @@
  * #49 · QR1.3. identity 유스케이스를 메모리 어댑터로 검사한다(AWS 없음).
  * 가입, 로그인, 토큰 갱신·로그아웃, 비밀번호 재설정, 설정 변경, 비밀번호 변경, 탈퇴.
  */
-const bcrypt = require('bcryptjs');
 const {
   InMemoryUserProfileStore,
 } = require('data-access/adapters/memory/InMemoryUserProfileStore');
 const { InMemoryAuthTokenStore } = require('data-access/adapters/memory/InMemoryAuthTokenStore');
 const { InMemoryUserCourseStore } = require('data-access/adapters/memory/InMemoryUserCourseStore');
-const {
-  InMemoryPasswordCredentialStore,
-} = require('data-access/adapters/memory/InMemoryPasswordCredentialStore');
 const { assertImplements } = require('data-access/ports');
 const {
   InMemoryIdentityProvider,
@@ -209,6 +205,8 @@ describe('로그인과 토큰', () => {
       401,
       { message: '이메일 인증이 완료되지 않았습니다.' },
     ],
+    // #60: 새 사유지만 가입·재설정에서는 매핑 전과 같은 500이다. 400은 비밀번호 변경만 준다.
+    [REASONS.INVALID_PASSWORD, ERROR_CODES.UNEXPECTED_ERROR, 500, { originalError: 'raw' }],
   ])('공급자 오류 %s는 기존 응답 %s(%i)로 바꾼다', (reason, code, statusCode, details) => {
     expect(toServerError(new IdentityProviderError(reason, 'raw'))).toMatchObject({
       code,
@@ -263,42 +261,127 @@ describe('프로필 설정', () => {
   });
 });
 
-describe('비밀번호 변경(기존 AUTH_DATA 행)', () => {
-  const store = () =>
-    new InMemoryPasswordCredentialStore({ hashes: { u: bcrypt.hashSync('current-1', 4) } });
+describe('비밀번호 변경 (#60 · F6: Cognito ChangePassword)', () => {
+  const NEXT = 'next-password-5678';
+  const changed = async () => {
+    const deps = await registered();
+    const change = makeChangePassword({ identityProvider: deps.identityProvider });
+    return { ...deps, change, accessToken: `access-${deps.userId}` };
+  };
+  const loginWith = ({ identityProvider, userProfileStore }, password) =>
+    makeLogin({ identityProvider, userProfileStore })({ email: EMAIL, password });
 
-  test('현재 비밀번호가 맞으면 새 해시로 바꾼다', async () => {
-    const passwordCredentialStore = store();
-    const change = makeChangePassword({ passwordCredentialStore, now, saltRounds: 4 });
+  test('변경 뒤에는 새 비밀번호로만 로그인된다 (완료 조건)', async () => {
+    const deps = await changed();
     await expect(
-      change('u', { currentPassword: 'current-1', newPassword: 'next-2' }),
+      deps.change(
+        { userId: deps.userId, accessToken: deps.accessToken },
+        { currentPassword: PASSWORD, newPassword: NEXT },
+      ),
     ).resolves.toEqual({ message: '비밀번호가 성공적으로 변경되었습니다.' });
-    expect(bcrypt.compareSync('next-2', await passwordCredentialStore.getHash('u'))).toBe(true);
+
+    await expect(loginWith(deps, NEXT)).resolves.toMatchObject({ user: { id: deps.userId } });
+    await expect(loginWith(deps, PASSWORD)).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_CREDENTIALS,
+      statusCode: 401,
+    });
+  });
+
+  test('공급자에는 요청의 access token과 두 비밀번호를 그대로 넘긴다', async () => {
+    const deps = await changed();
+    const spy = jest.spyOn(deps.identityProvider, 'changePassword');
+    await deps.change(
+      { userId: deps.userId, accessToken: deps.accessToken },
+      { currentPassword: PASSWORD, newPassword: NEXT },
+    );
+    expect(spy).toHaveBeenCalledWith({
+      accessToken: deps.accessToken,
+      currentPassword: PASSWORD,
+      newPassword: NEXT,
+    });
   });
 
   test.each([
-    ['필드 누락', 'u', { currentPassword: 'current-1' }, ERROR_CODES.VALIDATION_FAILED, 400],
+    ['필드 누락', 'token', { currentPassword: PASSWORD }, ERROR_CODES.VALIDATION_FAILED, 400, {}],
     [
-      '행 없음',
-      'ghost',
-      { currentPassword: 'a', newPassword: 'b' },
-      ERROR_CODES.USER_NOT_FOUND,
-      404,
+      '토큰 없음',
+      null,
+      { currentPassword: PASSWORD, newPassword: NEXT },
+      ERROR_CODES.UNAUTHORIZED,
+      401,
+      { message: '토큰이 필요합니다.' },
     ],
     [
-      '현재 비밀번호 불일치',
-      'u',
-      { currentPassword: 'wrong', newPassword: 'b' },
+      '현재 비밀번호 불일치 (기존 응답처럼 details 없음)',
+      'token',
+      { currentPassword: 'wrong-password', newPassword: NEXT },
       ERROR_CODES.INVALID_CREDENTIALS,
       401,
+      {},
     ],
-  ])('%s: %s → %s', async (_case, userId, body, code, statusCode) => {
-    const passwordCredentialStore = store();
-    const before = await passwordCredentialStore.getHash('u');
+    [
+      '새 비밀번호 정책 위반',
+      'token',
+      { currentPassword: PASSWORD, newPassword: 'short' },
+      ERROR_CODES.VALIDATION_FAILED,
+      400,
+      { message: 'Password did not conform with policy: Password not long enough' },
+    ],
+  ])('%s → %s %s', async (_case, token, body, code, statusCode, details) => {
+    const deps = await changed();
+    const accessToken = token && deps.accessToken;
+    const error = await deps.change({ userId: deps.userId, accessToken }, body).catch((err) => err);
+    expect(error).toMatchObject({ code, statusCode });
+    expect(error.details).toEqual(details);
+    // 실패하면 비밀번호는 그대로다.
+    await expect(loginWith(deps, PASSWORD)).resolves.toMatchObject({ user: { id: deps.userId } });
+  });
+
+  test('필드 누락과 토큰 없음은 공급자를 부르지 않는다', async () => {
+    const deps = await changed();
+    const spy = jest.spyOn(deps.identityProvider, 'changePassword');
     await expect(
-      makeChangePassword({ passwordCredentialStore, now, saltRounds: 4 })(userId, body),
-    ).rejects.toMatchObject({ code, statusCode });
-    expect(await passwordCredentialStore.getHash('u')).toBe(before);
+      deps.change({ userId: deps.userId, accessToken: null }, { currentPassword: PASSWORD }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      deps.change(
+        { userId: deps.userId, accessToken: null },
+        { currentPassword: PASSWORD, newPassword: NEXT },
+      ),
+    ).rejects.toMatchObject({ statusCode: 401 });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test('요청 과다와 알 수 없는 공급자 오류는 기존 매핑(429, 500)을 따른다', async () => {
+    const deps = await changed();
+    const call = () =>
+      deps.change(
+        { userId: deps.userId, accessToken: deps.accessToken },
+        { currentPassword: PASSWORD, newPassword: NEXT },
+      );
+    jest
+      .spyOn(deps.identityProvider, 'changePassword')
+      .mockRejectedValueOnce(new IdentityProviderError(REASONS.RATE_LIMITED, 'slow down'))
+      .mockRejectedValueOnce(new Error('boom'));
+    await expect(call()).rejects.toMatchObject({
+      code: ERROR_CODES.RATE_LIMIT_EXCEEDED,
+      statusCode: 429,
+    });
+    await expect(call()).rejects.toMatchObject({
+      code: ERROR_CODES.UNEXPECTED_ERROR,
+      statusCode: 500,
+    });
+  });
+
+  test('탈퇴로 비활성화된 계정은 비밀번호를 바꿀 수 없다', async () => {
+    const deps = await changed();
+    await deps.identityProvider.disableUser(deps.userId);
+    await expect(
+      deps.change(
+        { userId: deps.userId, accessToken: deps.accessToken },
+        { currentPassword: PASSWORD, newPassword: NEXT },
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INVALID_CREDENTIALS, statusCode: 401 });
   });
 });
 
