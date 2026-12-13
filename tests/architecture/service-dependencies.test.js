@@ -290,7 +290,15 @@ const VIOLATIONS = [
     '다른 서비스(identity)의 어댑터 import',
   ],
   // #55 · D13: CourseCatalog는 UserCourseStore 중 recordRecent만 부른다(Identity의 getCounts 제한과 대칭).
-  ...['save', 'remove', 'removeRecent', 'listSaved', 'listRecent', 'getCounts'].map((method) => [
+  ...[
+    'save',
+    'remove',
+    'removeRecent',
+    'listSaved',
+    'listRecent',
+    'getCounts',
+    'removeAllForUser',
+  ].map((method) => [
     `CourseCatalog가 UserCourseStore.${method} 호출`,
     {
       'services/course-catalog/application/x.js': `module.exports = ({ userCourseStore }) => userCourseStore.${method}({ userId: 'u' });`,

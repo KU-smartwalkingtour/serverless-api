@@ -8,6 +8,8 @@
  *                                   포트 입력({ userId })과 AS-IS register DB 행({ user_id, sort_key }) 둘 다 받는다
  *   update({ userId, changes }) → 설정 5개. 허용 필드 외 변경은 ValidationError
  *   deactivate({ userId, at }) → 프로필과 is_active=false, deleted_at=at
+ *                                 #59: 이미 탈퇴했으면 쓰지 않고 처음 deleted_at을 돌려준다(재호출 멱등)
+ *   isWithdrawn(userId)        → boolean  #59: 탈퇴 상태인지. 없는 사용자는 false
  * #115 조회는 공개 프로필 6개 필드만 반환한다.
  *
  * 하네스: makeHarness() → { store, cleanup? }
@@ -297,6 +299,29 @@ function describeUserProfileStoreContract(name, makeHarness) {
       await expect(
         store.deactivate({ userId: 'nobody', at: '2026-12-05T00:00:00.000Z' }),
       ).rejects.toMatchObject({ name: 'NotFoundError' });
+    });
+
+    test('deactivate 재호출(#59): 처음 탈퇴 시각을 유지하고 같은 결과를 돌려준다', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+      const first = '2026-12-05T00:00:00.000Z';
+
+      const once = await store.deactivate({ userId: 'user-a', at: first });
+      const again = await store.deactivate({ userId: 'user-a', at: '2026-12-06T00:00:00.000Z' });
+
+      expect(again).toEqual(once);
+      expect(again.deleted_at).toBe(first);
+    });
+
+    test('isWithdrawn(#59): 활성·없는 사용자는 false, 탈퇴 뒤에는 true', async () => {
+      const { store } = await setup();
+      await store.create(profile());
+      await expect(store.isWithdrawn('user-a')).resolves.toBe(false);
+      await expect(store.isWithdrawn('nobody')).resolves.toBe(false);
+
+      await store.deactivate({ userId: 'user-a', at: '2026-12-05T00:00:00.000Z' });
+
+      await expect(store.isWithdrawn('user-a')).resolves.toBe(true);
     });
   });
 }

@@ -12,6 +12,10 @@
  * @property {(accessToken:string) => Promise<void>} signOut
  * @property {(email:string) => Promise<void>} sendPasswordResetCode
  * @property {(input:{email:string, code:string, newPassword:string}) => Promise<void>} confirmPasswordReset
+ * @property {(userId:string) => Promise<void>} disableUser
+ *   #59 · D12: 계정을 비활성화해 로그인과 토큰 재발급을 막는다(관리자 권한). 이미 비활성이거나 없는 계정도 성공이다
+ * @property {(userId:string) => Promise<void>} signOutEverywhere
+ *   #59 · D12: 이 사용자에게 발급된 refresh token을 모두 폐기한다(관리자 권한). 없는 계정도 성공이다
  */
 const METHODS = Object.freeze([
   'signUp',
@@ -21,6 +25,8 @@ const METHODS = Object.freeze([
   'signOut',
   'sendPasswordResetCode',
   'confirmPasswordReset',
+  'disableUser',
+  'signOutEverywhere',
 ]);
 
 const REASONS = Object.freeze({

@@ -11,6 +11,7 @@ const { USER_ID, awsError, invoke, useFixedClock } = require('../helpers/api-har
 const { mockClient } = require('aws-sdk-client-mock');
 const {
   DynamoDBDocumentClient,
+  BatchWriteCommand,
   GetCommand,
   QueryCommand,
   PutCommand,
@@ -21,6 +22,8 @@ const {
   SignUpCommand,
   AdminConfirmSignUpCommand,
   AdminUpdateUserAttributesCommand,
+  AdminDisableUserCommand,
+  AdminUserGlobalSignOutCommand,
   InitiateAuthCommand,
   GlobalSignOutCommand,
   ForgotPasswordCommand,
@@ -99,12 +102,36 @@ describe('POST /auth/login', () => {
   const route = 'POST /auth/login';
   const body = { email: USER_EMAIL, password: 'password-1234' };
 
+  // #59: 로그인 보정 경로가 프로필 행을 강한 일관성으로 읽어 탈퇴 상태인지 본다.
+  const profileOf = (item) =>
+    ddbMock
+      .on(GetCommand, {
+        TableName: TABLES.USER,
+        Key: { user_id: COGNITO_SUB, sort_key: 'USER_INFO_ITEM' },
+      })
+      .resolves({ Item: item });
+
   test('200 정상', async () => {
     cognitoMock.on(InitiateAuthCommand).resolves({ AuthenticationResult: authenticationResult() });
     ddbMock
       .on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' })
       .resolves({ Items: [userInfoItem(COGNITO_SUB)] });
+    profileOf(userInfoItem(COGNITO_SUB));
     expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
+  });
+
+  test('401 탈퇴한 사용자(#59 로그인 보정): 토큰을 주지 않고 계정 차단을 다시 실행한다', async () => {
+    const withdrawn = { ...userInfoItem(COGNITO_SUB), is_active: false };
+    cognitoMock.on(InitiateAuthCommand).resolves({ AuthenticationResult: authenticationResult() });
+    cognitoMock.on(AdminDisableUserCommand).resolves({});
+    cognitoMock.on(AdminUserGlobalSignOutCommand).resolves({});
+    ddbMock
+      .on(QueryCommand, { TableName: TABLES.USER, IndexName: 'EmailIndex' })
+      .resolves({ Items: [withdrawn] });
+    profileOf(withdrawn);
+    expect(await invoke(identity.handler, route, { userId: null, body })).toMatchSnapshot();
+    expect(cognitoMock.commandCalls(AdminDisableUserCommand)).toHaveLength(1);
+    expect(cognitoMock.commandCalls(AdminUserGlobalSignOutCommand)).toHaveLength(1);
   });
 
   test('400 입력 검증 실패', async () => {
@@ -321,6 +348,13 @@ describe('DELETE /user/withdraw', () => {
       .on(QueryCommand, { TableName: TABLES.AUTH_DATA })
       .resolves({ Items: [{ user_id: USER_ID, sort_key: 'TOKEN#test-token-1' }] });
     ddbMock.on(UpdateCommand, { TableName: TABLES.AUTH_DATA }).resolves({});
+    // #59: 1단계 데이터 정리와 3단계 계정 차단
+    ddbMock
+      .on(QueryCommand, { TableName: TABLES.USER_COURSE })
+      .resolves({ Items: [{ user_id: USER_ID, sort_key: 'STATS' }] });
+    ddbMock.on(BatchWriteCommand).resolves({});
+    cognitoMock.on(AdminDisableUserCommand).resolves({});
+    cognitoMock.on(AdminUserGlobalSignOutCommand).resolves({});
     expect(await invoke(identity.handler, route)).toMatchSnapshot();
   });
 });

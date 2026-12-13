@@ -7,6 +7,7 @@ const {
   InMemoryUserProfileStore,
 } = require('data-access/adapters/memory/InMemoryUserProfileStore');
 const { InMemoryAuthTokenStore } = require('data-access/adapters/memory/InMemoryAuthTokenStore');
+const { InMemoryUserCourseStore } = require('data-access/adapters/memory/InMemoryUserCourseStore');
 const {
   InMemoryPasswordCredentialStore,
 } = require('data-access/adapters/memory/InMemoryPasswordCredentialStore');
@@ -41,6 +42,12 @@ const { toServerError } = require('../../../services/identity/application/identi
 const { ERROR_CODES } = require('../../../src/utils/error');
 
 const NOW = '2026-12-01T03:00:00.000Z';
+const injected = () => new Error('주입한 실패');
+/** 다음 한 번의 method 호출을 실패시킨다(#59 실패 주입). */
+const failOnce = (target, method) =>
+  jest.spyOn(target, method).mockImplementationOnce(async () => {
+    throw injected();
+  });
 const now = () => NOW;
 const EMAIL = 'walker@example.com';
 const PASSWORD = 'password-1234';
@@ -295,9 +302,18 @@ describe('비밀번호 변경(기존 AUTH_DATA 행)', () => {
   });
 });
 
-describe('탈퇴', () => {
-  test('프로필을 비활성화한 뒤 그 사용자의 미폐기 토큰만 같은 시각으로 폐기한다', async () => {
-    const { userProfileStore, userId } = await registered();
+describe('탈퇴 (#59 · D12: 단계별 멱등, 계정 차단은 마지막)', () => {
+  const LATER = '2026-12-01T03:05:00.000Z';
+
+  /** 가입한 사용자와 다른 사용자의 저장·최근 기록, 레거시 토큰 행을 준비한다. */
+  const withdrawal = async () => {
+    const deps = await registered();
+    const { userId } = deps;
+    const userCourseStore = new InMemoryUserCourseStore();
+    for (const user of [userId, 'other']) {
+      await userCourseStore.save({ userId: user, courseId: 'c1', savedAt: NOW });
+      await userCourseStore.recordRecent({ userId: user, courseId: 'c2', viewedAt: NOW });
+    }
     const authTokenStore = new InMemoryAuthTokenStore({
       tokens: [
         { user_id: userId, sort_key: 'TOKEN#a' },
@@ -305,30 +321,142 @@ describe('탈퇴', () => {
         { user_id: 'other', sort_key: 'TOKEN#c' },
       ],
     });
-    await expect(makeWithdraw({ userProfileStore, authTokenStore, now })(userId)).resolves.toEqual({
-      message: '회원탈퇴 처리가 완료되었습니다.',
+    const { refreshToken } = await deps.identityProvider.authenticate({
+      email: EMAIL,
+      password: PASSWORD,
+    });
+    const all = { ...deps, userCourseStore, authTokenStore, refreshToken };
+    const withdraw = (at = NOW) => makeWithdraw({ ...all, now: () => at })(userId);
+    return { ...all, withdraw };
+  };
+
+  /** 탈퇴가 끝난 상태: 데이터 0건, 프로필 비활성(처음 시각), 토큰 폐기, 로그인·재발급 거부. */
+  const expectWithdrawn = async (
+    { userId, userCourseStore, userProfileStore, authTokenStore, identityProvider, refreshToken },
+    deletedAt = NOW,
+  ) => {
+    expect(await userCourseStore.getCounts({ userId })).toEqual({
+      saved_courses_count: 0,
+      recent_courses_count: 0,
+    });
+    expect(await userCourseStore.getCounts({ userId: 'other' })).toEqual({
+      saved_courses_count: 1,
+      recent_courses_count: 1,
     });
     expect(userProfileStore.profiles.get(userId)).toMatchObject({
       is_active: false,
-      deleted_at: NOW,
+      deleted_at: deletedAt,
     });
-    expect(authTokenStore.tokensOf(userId)).toEqual([
-      { user_id: userId, sort_key: 'TOKEN#a', revoked_at: NOW },
-      { user_id: userId, sort_key: 'TOKEN#b', revoked_at: '2026-11-01T00:00:00.000Z' },
-    ]);
+    expect(authTokenStore.tokensOf(userId).every((t) => t.revoked_at)).toBe(true);
     expect(authTokenStore.tokensOf('other')).toEqual([{ user_id: 'other', sort_key: 'TOKEN#c' }]);
+    await expect(
+      makeLogin({ identityProvider, userProfileStore })({ email: EMAIL, password: PASSWORD }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INVALID_CREDENTIALS, statusCode: 401 });
+    await expect(makeRefreshToken({ identityProvider })({ refreshToken })).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_CREDENTIALS,
+      statusCode: 401,
+    });
+  };
+
+  test('데이터 정리 → 프로필 비활성 → 계정 차단 뒤 로그인과 토큰 재발급이 거부된다', async () => {
+    const ctx = await withdrawal();
+    await expect(ctx.withdraw()).resolves.toEqual({ message: '회원탈퇴 처리가 완료되었습니다.' });
+    expect(ctx.authTokenStore.tokensOf(ctx.userId)).toEqual([
+      { user_id: ctx.userId, sort_key: 'TOKEN#a', revoked_at: NOW },
+      { user_id: ctx.userId, sort_key: 'TOKEN#b', revoked_at: '2026-11-01T00:00:00.000Z' },
+    ]);
+    await expectWithdrawn(ctx);
   });
 
-  test('프로필이 없으면 토큰을 폐기하지 않는다(기존 순서)', async () => {
+  test('끝난 뒤 다시 불러도 성공하고 처음 탈퇴 시각을 유지한다', async () => {
+    const ctx = await withdrawal();
+    await ctx.withdraw();
+    await expect(ctx.withdraw(LATER)).resolves.toEqual({
+      message: '회원탈퇴 처리가 완료되었습니다.',
+    });
+    await expectWithdrawn(ctx);
+  });
+
+  /** [단계 이름, 실패시킬 대상, 처음 호출에서 프로필 비활성까지 끝났는지] */
+  const FAULTS = [
+    ['1단계 데이터 정리', (ctx) => failOnce(ctx.userCourseStore, 'removeAllForUser'), false],
+    ['2단계 프로필 비활성', (ctx) => failOnce(ctx.userProfileStore, 'deactivate'), false],
+    ['2단계 레거시 토큰 폐기', (ctx) => failOnce(ctx.authTokenStore, 'revokeAll'), true],
+    ['3단계 계정 비활성', (ctx) => ctx.identityProvider.failNext('disableUser', injected()), true],
+    [
+      '3단계 refresh token 폐기',
+      (ctx) => ctx.identityProvider.failNext('signOutEverywhere', injected()),
+      true,
+    ],
+  ];
+
+  test.each(FAULTS)(
+    '%s에서 실패해도 다시 부르면 끝까지 완료된다 (QR2.2)',
+    async (_step, inject, deactivatedFirst) => {
+      const ctx = await withdrawal();
+      inject(ctx);
+
+      await expect(ctx.withdraw(NOW)).rejects.toThrow('주입한 실패');
+      // 계정 차단이 끝나기 전이므로 사용자는 아직 로그인할 수 있어 탈퇴를 다시 부를 수 있다.
+      if (!deactivatedFirst) {
+        await expect(
+          ctx.identityProvider.authenticate({ email: EMAIL, password: PASSWORD }),
+        ).resolves.toBeDefined();
+      }
+
+      await expect(ctx.withdraw(LATER)).resolves.toEqual({
+        message: '회원탈퇴 처리가 완료되었습니다.',
+      });
+      await expectWithdrawn(ctx, deactivatedFirst ? NOW : LATER);
+    },
+  );
+
+  test('프로필이 없으면 계정을 차단하지 않고 토큰도 폐기하지 않는다(기존 순서)', async () => {
+    const ctx = await withdrawal();
     const authTokenStore = new InMemoryAuthTokenStore({
       tokens: [{ user_id: 'ghost', sort_key: 'TOKEN#a' }],
     });
+    const disableUser = jest.spyOn(ctx.identityProvider, 'disableUser');
     await expect(
-      makeWithdraw({ userProfileStore: new InMemoryUserProfileStore(), authTokenStore, now })(
-        'ghost',
-      ),
+      makeWithdraw({
+        ...ctx,
+        userProfileStore: new InMemoryUserProfileStore(),
+        authTokenStore,
+        now,
+      })('ghost'),
     ).rejects.toMatchObject({ name: 'NotFoundError' });
     expect(authTokenStore.tokensOf('ghost')).toEqual([{ user_id: 'ghost', sort_key: 'TOKEN#a' }]);
+    expect(disableUser).not.toHaveBeenCalled();
+  });
+
+  test('로그인 보정: 3단계 전에 멈춘 탈퇴 사용자가 로그인하면 401로 거부하고 계정 차단을 마친다', async () => {
+    const ctx = await withdrawal();
+    ctx.identityProvider.failNext('disableUser', injected());
+    await expect(ctx.withdraw()).rejects.toThrow('주입한 실패');
+
+    const login = makeLogin({
+      identityProvider: ctx.identityProvider,
+      userProfileStore: ctx.userProfileStore,
+    });
+    await expect(login({ email: EMAIL, password: PASSWORD })).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_CREDENTIALS,
+      statusCode: 401,
+      details: { message: '아이디 또는 비밀번호가 잘못되었습니다.' },
+    });
+    // 보정 경로가 계정을 차단했으므로 이제는 공급자 로그인부터 거부된다.
+    await expect(
+      ctx.identityProvider.authenticate({ email: EMAIL, password: PASSWORD }),
+    ).rejects.toMatchObject({ reason: 'INVALID_CREDENTIALS' });
+    await expectWithdrawn(ctx);
+  });
+
+  test('로그인 보정은 활성 사용자의 로그인을 바꾸지 않는다', async () => {
+    const { identityProvider, userProfileStore } = await registered();
+    const disableUser = jest.spyOn(identityProvider, 'disableUser');
+    await expect(
+      makeLogin({ identityProvider, userProfileStore })({ email: EMAIL, password: PASSWORD }),
+    ).resolves.toMatchObject({ user: { email: EMAIL } });
+    expect(disableUser).not.toHaveBeenCalled();
   });
 });
 

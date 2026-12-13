@@ -11,6 +11,7 @@
  *   recordRecent({ ..., returnRecord: false })  → { created, updated }  (#55 · D13)
  *                                                저장된 시각을 읽지 않는다. 같거나 이른 시각이면 둘 다 false다
  *   removeRecent({ userId, courseId })        → { removed }  remove와 같은 규칙으로 RECENT만 지운다
+ *   removeAllForUser({ userId })              → { removed: 지운 행 수 }  #59 탈퇴 정리. 다시 불러도 성공(0)
  *   created/removed는 조건부 쓰기의 실제 결과다. 같은 요청이 동시에 와도 하나만 true다.
  *   listSaved({ userId, limit?, cursor? })    → { items: [{ course_id, saved_at }], nextCursor? }
  *   listRecent({ userId, limit?, cursor? })   → { items: [{ course_id, viewed_at, updated_at }], nextCursor? }  최신순
@@ -338,6 +339,63 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
           items: [{ course_id: 'c1', viewed_at: at(2), updated_at: at(2) }],
         });
+      });
+    });
+
+    describe('removeAllForUser (#59 · D12 탈퇴 1단계)', () => {
+      // 25개 단위 배치 삭제를 여러 번 거치도록 행을 25개보다 많이 만든다.
+      const COURSES = Array.from({ length: 14 }, (_, i) => `c${String(i).padStart(2, '0')}`);
+      const fill = async (store, userId) => {
+        for (const courseId of COURSES) {
+          await store.save({ userId, courseId, savedAt: at(1) });
+          await store.recordRecent({ userId, courseId, viewedAt: at(2) });
+        }
+      };
+
+      test('그 사용자의 저장·최근 기록을 모두 지우고 다른 사용자는 그대로 둔다', async () => {
+        const { store, settleIndexes } = await setup();
+        await fill(store, USER);
+        await fill(store, OTHER_USER);
+
+        await expect(store.removeAllForUser({ userId: USER })).resolves.toEqual({
+          removed: COURSES.length * 2,
+        });
+        await settleIndexes?.();
+
+        expect(await store.getCounts({ userId: USER })).toEqual({
+          saved_courses_count: 0,
+          recent_courses_count: 0,
+        });
+        expect((await store.listSaved({ userId: USER })).items).toEqual([]);
+        expect((await store.listRecent({ userId: USER })).items).toEqual([]);
+        expect(await store.getCounts({ userId: OTHER_USER })).toEqual({
+          saved_courses_count: COURSES.length,
+          recent_courses_count: COURSES.length,
+        });
+      });
+
+      test('다시 불러도 성공한다: 지울 것이 없으면 removed 0', async () => {
+        const { store } = await setup();
+        await fill(store, USER);
+        await store.removeAllForUser({ userId: USER });
+        await expect(store.removeAllForUser({ userId: USER })).resolves.toEqual({ removed: 0 });
+        await expect(store.removeAllForUser({ userId: 'never-used' })).resolves.toEqual({
+          removed: 0,
+        });
+      });
+
+      test('지운 뒤 다시 저장하면 새 기록으로 만든다', async () => {
+        const { store } = await setup();
+        await fill(store, USER);
+        await store.removeAllForUser({ userId: USER });
+        await expect(
+          store.save({ userId: USER, courseId: 'c00', savedAt: at(5) }),
+        ).resolves.toEqual({ created: true });
+      });
+
+      test.each([undefined, '', 42])('userId %p는 ValidationError', async (userId) => {
+        const { store } = await setup();
+        await expect(store.removeAllForUser({ userId })).rejects.toMatchObject(ERROR);
       });
     });
 

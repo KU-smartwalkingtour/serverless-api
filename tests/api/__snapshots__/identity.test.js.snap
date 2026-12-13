@@ -377,6 +377,28 @@ exports[`POST /auth/login 401 비밀번호 불일치 1`] = `
 }
 `;
 
+exports[`POST /auth/login 401 탈퇴한 사용자(#59 로그인 보정): 토큰을 주지 않고 계정 차단을 다시 실행한다 1`] = `
+{
+  "body": {
+    "error": {
+      "code": "INVALID_CREDENTIALS",
+      "details": {
+        "message": "아이디 또는 비밀번호가 잘못되었습니다.",
+      },
+      "message": "이메일 또는 비밀번호가 일치하지 않습니다.",
+    },
+    "timestamp": "2026-12-01T03:00:00.000Z",
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
+  },
+  "statusCode": 401,
+}
+`;
+
 exports[`POST /auth/logout 200 정상 1`] = `
 {
   "body": {

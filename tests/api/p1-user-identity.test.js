@@ -9,6 +9,7 @@ const { mockClient } = require('aws-sdk-client-mock');
 const {
   DynamoDBDocumentClient,
   BatchGetCommand,
+  BatchWriteCommand,
   GetCommand,
   PutCommand,
   QueryCommand,
@@ -20,6 +21,8 @@ const {
   SignUpCommand,
   AdminConfirmSignUpCommand,
   AdminUpdateUserAttributesCommand,
+  AdminDisableUserCommand,
+  AdminUserGlobalSignOutCommand,
   InitiateAuthCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
 
@@ -265,7 +268,19 @@ describe('DELETE /user/withdraw', () => {
     Key: { user_id: USER_ID, sort_key: 'USER_INFO_ITEM' },
   };
 
-  test('200: 프로필을 비활성화한 뒤 여러 페이지의 미폐기 토큰을 모두 같은 시각으로 폐기한다', async () => {
+  const userCourseRows = [
+    { user_id: USER_ID, sort_key: `SAVED#${COURSE_ID}` },
+    { user_id: USER_ID, sort_key: 'WALK#req-1' },
+    { user_id: USER_ID, sort_key: 'STATS' },
+  ];
+  const cognitoInputs = (command) =>
+    cognitoMock.commandCalls(command).map((call) => call.args[0].input);
+  // tests/helpers/api-harness.js가 넣는 테스트용 User Pool ID
+  const pool = { UserPoolId: 'ap-northeast-2_TESTPOOL', Username: USER_ID };
+
+  test('200 (#59): 데이터 정리 → 프로필 비활성·토큰 폐기 → 계정 비활성 → 전역 로그아웃 순서로 실행한다', async () => {
+    ddbMock.on(QueryCommand, { TableName: TABLES.USER_COURSE }).resolves({ Items: userCourseRows });
+    ddbMock.on(BatchWriteCommand).resolves({});
     ddbMock.on(UpdateCommand, profileKey).resolves({
       Attributes: { ...userInfoItem(USER_ID), is_active: false, deleted_at: NOW },
     });
@@ -277,14 +292,36 @@ describe('DELETE /user/withdraw', () => {
       })
       .resolves({ Items: [{ user_id: USER_ID, sort_key: 'TOKEN#b' }] });
     ddbMock.on(UpdateCommand, { TableName: TABLES.AUTH_DATA }).resolves({});
+    cognitoMock.on(AdminDisableUserCommand).resolves({});
+    cognitoMock.on(AdminUserGlobalSignOutCommand).resolves({});
 
     const res = await invoke(identity.handler, route);
 
     expect(res.statusCode).toBe(200);
+    // 1단계: 사용자 파티션을 지운다.
+    expect(inputs(BatchWriteCommand)).toEqual([
+      {
+        RequestItems: {
+          [TABLES.USER_COURSE]: userCourseRows.map((Key) => ({ DeleteRequest: { Key } })),
+        },
+      },
+    ]);
+    // 3단계: User Pool에서 sub로 계정을 비활성화하고 refresh token을 폐기한다.
+    expect(cognitoInputs(AdminDisableUserCommand)).toEqual([pool]);
+    expect(cognitoInputs(AdminUserGlobalSignOutCommand)).toEqual([pool]);
+    // 순서: 배치 삭제 → 프로필 갱신 → 계정 비활성 → 전역 로그아웃
+    const [batch] = ddbMock.commandCalls(BatchWriteCommand);
+    const [profileUpdate] = ddbMock.commandCalls(UpdateCommand);
+    const [disable] = cognitoMock.commandCalls(AdminDisableUserCommand);
+    const [signOut] = cognitoMock.commandCalls(AdminUserGlobalSignOutCommand);
+    expect(batch.calledBefore(profileUpdate)).toBe(true);
+    expect(profileUpdate.calledBefore(disable)).toBe(true);
+    expect(disable.calledBefore(signOut)).toBe(true);
+
     const updates = inputs(UpdateCommand);
     expect(updates[0]).toMatchObject({
       ...profileKey,
-      ExpressionAttributeValues: { ':active': false, ':deletedAt': NOW },
+      ExpressionAttributeValues: { ':inactive': false, ':deletedAt': NOW, ':active': true },
     });
     expect(
       updates.slice(1).map((u) => [u.TableName, u.Key.sort_key, u.ExpressionAttributeValues]),
@@ -294,11 +331,56 @@ describe('DELETE /user/withdraw', () => {
     ]);
   });
 
-  test('500: 프로필이 없으면 토큰을 조회·폐기하지 않는다(기존 순서 유지)', async () => {
+  test('500: 프로필이 없으면 토큰을 조회·폐기하지 않고 계정도 차단하지 않는다(기존 순서 유지)', async () => {
+    ddbMock.on(QueryCommand, { TableName: TABLES.USER_COURSE }).resolves({ Items: [] });
     ddbMock.on(UpdateCommand, profileKey).rejects(conditionFailed());
     const res = await invoke(identity.handler, route);
     expect(res.statusCode).toBe(500);
-    expect(inputs(QueryCommand)).toEqual([]);
+    expect(inputs(QueryCommand).map((q) => q.TableName)).toEqual([TABLES.USER_COURSE]);
+    expect(cognitoMock.calls()).toHaveLength(0);
+  });
+
+  test('500 → 재호출 200 (#59, QR2.2): 계정 비활성이 실패해도 다시 부르면 끝나고 탈퇴 시각은 처음 값이다', async () => {
+    ddbMock.on(QueryCommand, { TableName: TABLES.USER_COURSE }).resolves({ Items: [] });
+    ddbMock.on(QueryCommand, { TableName: TABLES.AUTH_DATA }).resolves({ Items: [] });
+    ddbMock
+      .on(UpdateCommand, profileKey)
+      .resolvesOnce({ Attributes: { ...userInfoItem(USER_ID), is_active: false, deleted_at: NOW } })
+      .rejects(conditionFailed());
+    ddbMock
+      .on(GetCommand, profileKey)
+      .resolves({ Item: { ...userInfoItem(USER_ID), is_active: false, deleted_at: NOW } });
+    cognitoMock
+      .on(AdminDisableUserCommand)
+      .rejectsOnce(awsError('InternalErrorException', 'boom'))
+      .resolves({});
+    cognitoMock.on(AdminUserGlobalSignOutCommand).resolves({});
+
+    expect((await invoke(identity.handler, route)).statusCode).toBe(500);
+    expect(cognitoMock.commandCalls(AdminUserGlobalSignOutCommand)).toHaveLength(0);
+
+    expect((await invoke(identity.handler, route)).statusCode).toBe(200);
+    expect(cognitoInputs(AdminDisableUserCommand)).toEqual([pool, pool]);
+    expect(cognitoInputs(AdminUserGlobalSignOutCommand)).toEqual([pool]);
+    // 두 번째 호출은 조건 실패 뒤 강한 일관성 읽기로 이미 탈퇴한 프로필을 확인하고 쓰지 않는다.
+    expect(inputs(GetCommand).filter((g) => g.TableName === TABLES.USER)).toEqual([
+      { ...profileKey, ConsistentRead: true },
+    ]);
+  });
+
+  test('200 (#59): Cognito에 계정이 이미 없으면(UserNotFound) 차단할 것이 없으므로 성공한다', async () => {
+    ddbMock.on(QueryCommand, { TableName: TABLES.USER_COURSE }).resolves({ Items: [] });
+    ddbMock.on(QueryCommand, { TableName: TABLES.AUTH_DATA }).resolves({ Items: [] });
+    ddbMock.on(UpdateCommand, profileKey).resolves({
+      Attributes: { ...userInfoItem(USER_ID), is_active: false, deleted_at: NOW },
+    });
+    cognitoMock
+      .on(AdminDisableUserCommand)
+      .rejects(awsError('UserNotFoundException', 'User does not exist.'));
+    cognitoMock
+      .on(AdminUserGlobalSignOutCommand)
+      .rejects(awsError('UserNotFoundException', 'User does not exist.'));
+    expect((await invoke(identity.handler, route)).statusCode).toBe(200);
   });
 });
 

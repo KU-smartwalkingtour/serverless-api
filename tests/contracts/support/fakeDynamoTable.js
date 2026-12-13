@@ -17,12 +17,15 @@
  *   ConditionCheck)를 지원한다. 모든 조건을 같은 상태에서 평가해 하나라도 실패하면 아무것도 쓰지 않고
  *   TransactionCanceledException(CancellationReasons: 항목마다 'ConditionalCheckFailed' 또는 'None')을 던진다.
  *   failNextTransaction(error)는 다음 트랜잭션 한 번을 그 오류로 실패시킨다(쓰기 없음).
+ * - #59: BatchWriteCommand(DeleteRequest·PutRequest, 조건 없음). 요청마다 따로 적용한다.
+ *   leaveUnprocessed(count)는 다음 배치 한 번에서 마지막 count개를 적용하지 않고 UnprocessedItems로 돌려준다.
  */
 const {
   ConditionalCheckFailedException,
   TransactionCanceledException,
 } = require('@aws-sdk/client-dynamodb');
 const {
+  BatchWriteCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
@@ -257,6 +260,7 @@ function createFakeTables({ client, tables }) {
   const mock = mockClient(client);
   const states = new Map(Object.entries(tables).map(([name, def]) => [name, makeTableState(def)]));
   const pendingTransactionFailures = [];
+  const pendingUnprocessed = [];
 
   const stateOf = (input) => {
     const state = states.get(input.TableName);
@@ -307,6 +311,28 @@ function createFakeTables({ client, tables }) {
     return {};
   });
 
+  mock.on(BatchWriteCommand).callsFake(async (input) => {
+    await Promise.resolve();
+    const requests = Object.entries(input.RequestItems).flatMap(([TableName, list]) => {
+      if (list.length > 25) throw new Error('BatchWriteItem은 요청 25개까지다');
+      return list.map((request) => ({ TableName, request }));
+    });
+    const skip = pendingUnprocessed.length > 0 ? pendingUnprocessed.shift() : 0;
+    const applied = requests.slice(0, requests.length - skip);
+    const unprocessed = requests.slice(requests.length - skip);
+    for (const { TableName, request } of applied) {
+      const state = stateOf({ TableName });
+      if (request.DeleteRequest) state.write.Delete({ TableName, ...request.DeleteRequest }).apply();
+      else if (request.PutRequest) state.write.Put({ TableName, ...request.PutRequest }).apply();
+      else throw new Error(`가짜 테이블이 해석하지 못하는 배치 요청: ${Object.keys(request)}`);
+      state.commit();
+    }
+    const UnprocessedItems = {};
+    for (const { TableName, request } of unprocessed)
+      (UnprocessedItems[TableName] ??= []).push(request);
+    return { UnprocessedItems };
+  });
+
   return {
     mock,
     table: (name) => {
@@ -315,6 +341,7 @@ function createFakeTables({ client, tables }) {
       return state.view;
     },
     failNextTransaction: (error) => pendingTransactionFailures.push(error),
+    leaveUnprocessed: (count) => pendingUnprocessed.push(count),
     restore: () => mock.restore(),
   };
 }
@@ -335,6 +362,7 @@ function createFakeTable({ client, tableName, ...definition }) {
     mock: db.mock,
     ...db.table(tableName),
     failNextTransaction: db.failNextTransaction,
+    leaveUnprocessed: db.leaveUnprocessed,
     restore: db.restore,
   };
 }

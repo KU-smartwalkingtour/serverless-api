@@ -307,3 +307,109 @@ describe('DynamoUserCourseStore GSI 최종 일관성', () => {
     }
   });
 });
+
+describe('DynamoUserCourseStore.removeAllForUser 명령과 재시도 (#59 · D12)', () => {
+  const { BatchWriteCommand } = require('@aws-sdk/lib-dynamodb');
+  let harness;
+  let sleeps;
+  const storeWith = (options = {}) =>
+    new DynamoUserCourseStore({
+      client: harness.client,
+      tableName: TABLE,
+      sleep: async (ms) => sleeps.push(ms),
+      ...options,
+    });
+  beforeEach(() => {
+    const client = DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'ap-northeast-2' }));
+    const table = createFakeTable({ client, ...USER_COURSE_TABLE });
+    harness = {
+      client,
+      table,
+      cleanup: () => {
+        table.restore();
+        client.destroy();
+      },
+    };
+    sleeps = [];
+  });
+  afterEach(() => harness.cleanup());
+  const inputs = (command) =>
+    harness.table.mock.commandCalls(command).map((call) => call.args[0].input);
+  const seed = (userId, sortKeys) => {
+    for (const sort_key of sortKeys) harness.table.put({ user_id: userId, sort_key });
+  };
+  const sortKeysOf = (userId) =>
+    harness.table
+      .items()
+      .filter((item) => item.user_id === userId)
+      .map((item) => item.sort_key)
+      .sort();
+
+  test('사용자 파티션 전체(SAVED#·RECENT#·WALK#·STATS)를 강한 일관성 키 Query와 25개 이하 배치로 지운다', async () => {
+    const keys = [
+      ...Array.from({ length: 20 }, (_, i) => `SAVED#c${i}`),
+      ...Array.from({ length: 10 }, (_, i) => `RECENT#c${i}`),
+      'WALK#req-1',
+      'STATS',
+    ];
+    seed('u', keys);
+    seed('other', ['SAVED#c1', 'STATS']);
+
+    await expect(storeWith().removeAllForUser({ userId: 'u' })).resolves.toEqual({
+      removed: keys.length,
+    });
+
+    expect(sortKeysOf('u')).toEqual([]);
+    expect(sortKeysOf('other')).toEqual(['SAVED#c1', 'STATS']);
+    expect(inputs(QueryCommand)).toEqual([
+      {
+        TableName: TABLE,
+        KeyConditionExpression: 'user_id = :uid',
+        ExpressionAttributeValues: { ':uid': 'u' },
+        ProjectionExpression: 'user_id, sort_key',
+        ConsistentRead: true,
+      },
+    ]);
+    const batches = inputs(BatchWriteCommand).map((input) => input.RequestItems[TABLE]);
+    expect(batches.map((batch) => batch.length)).toEqual([25, 7]);
+    expect(batches.flat().every((request) => Object.keys(request).join() === 'DeleteRequest')).toBe(
+      true,
+    );
+    expect(sleeps).toEqual([]);
+  });
+
+  test('UnprocessedItems는 백오프 뒤 그 항목만 다시 보낸다', async () => {
+    seed('u', ['SAVED#a', 'SAVED#b', 'SAVED#c', 'STATS']);
+    harness.table.leaveUnprocessed(2);
+    harness.table.leaveUnprocessed(1);
+
+    await expect(storeWith().removeAllForUser({ userId: 'u' })).resolves.toEqual({ removed: 4 });
+
+    expect(sortKeysOf('u')).toEqual([]);
+    expect(inputs(BatchWriteCommand).map((input) => input.RequestItems[TABLE].length)).toEqual([
+      4, 2, 1,
+    ]);
+    expect(sleeps).toEqual([50, 100]);
+  });
+
+  test('끝내 남으면 StoreError를 던지고, 다시 부르면 남은 행부터 지운다 (QR2.2)', async () => {
+    seed('u', ['SAVED#a', 'SAVED#b', 'STATS']);
+    for (let i = 0; i < 3; i += 1) harness.table.leaveUnprocessed(1);
+    const store = storeWith({ batchAttempts: 3 });
+
+    await expect(store.removeAllForUser({ userId: 'u' })).rejects.toMatchObject({
+      name: 'StoreError',
+    });
+    expect(sortKeysOf('u')).toHaveLength(1);
+
+    await expect(store.removeAllForUser({ userId: 'u' })).resolves.toEqual({ removed: 1 });
+    expect(sortKeysOf('u')).toEqual([]);
+  });
+
+  test('BatchWriteItem 오류는 그대로 전파한다', async () => {
+    seed('u', ['SAVED#a']);
+    const error = new Error('throttled');
+    harness.table.mock.on(BatchWriteCommand).rejects(error);
+    await expect(storeWith().removeAllForUser({ userId: 'u' })).rejects.toBe(error);
+  });
+});

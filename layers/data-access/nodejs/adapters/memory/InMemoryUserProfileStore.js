@@ -55,10 +55,18 @@ class InMemoryUserProfileStore {
     if (!stored) {
       throw new NotFoundError(`profile ${userId} not found`);
     }
+    // #59: 이미 탈퇴했으면 처음 시각을 유지한다(재호출 멱등).
+    if (stored.is_active === false) {
+      return { ...profileOf(stored), is_active: false, deleted_at: stored.deleted_at ?? null };
+    }
     const state = { is_active: false, deleted_at: at };
     const updated = { ...stored, ...state };
     this.profiles.set(userId, updated);
     return { ...profileOf(updated), ...state };
+  }
+
+  async isWithdrawn(userId) {
+    return this.profiles.get(userId)?.is_active === false;
   }
 }
 
