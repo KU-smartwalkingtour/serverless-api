@@ -108,7 +108,7 @@ export default $config({
       transform: { table: { name: `ku-swt-${stage}-SAFETY_CACHE` } },
     });
     const safetyCacheEnv = { SAFETY_CACHE_TABLE_NAME: safetyCacheTable.name };
-    // Weather, Medical, SafetyInfo만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
+    // SafetyInfo만 SAFETY_CACHE를 읽고 쓴다. 다른 함수에는 주지 않는다(SR2).
     const safetyCachePermissions = [
       {
         actions: ["dynamodb:GetItem", "dynamodb:PutItem"],
@@ -156,42 +156,14 @@ export default $config({
     });
 
     // ==========================================================================
-    // Environment Variables
+    // 외부 API 설정 (#53, D3): SafetyInfoFunction만 쓴다. 다른 API 키는 어떤 함수에도 주지 않는다.
     // ==========================================================================
-    const commonEnv = {
-      USER_TABLE_NAME: tableNames.user,
-      AUTH_DATA_TABLE_NAME: tableNames.authData,
-      COURSE_DATA_TABLE_NAME: tableNames.courseData,
-      USER_COURSE_TABLE_NAME: tableNames.userCourse,
-    };
-
-    const authEnv = {
-      ...commonEnv,
-      COGNITO_USER_POOL_ID: userPool.id,
-      COGNITO_CLIENT_ID: userPoolClient.id,
-    };
-
-    const weatherEnv = {
-      ...commonEnv,
+    const safetyInfoApiEnv = {
       KMA_API_KEY: process.env.KMA_API_KEY!,
-      AIRKOREA_API_KEY: process.env.AIRKOREA_API_KEY!,
-      ...safetyCacheEnv,
-    };
-
-    const coursesEnv = {
-      ...commonEnv,
-      GPX_BUCKET_NAME: gpxBucketName,
-      DURUNUBI_SERVICE_KEY: process.env.DURUNUBI_SERVICE_KEY!,
-      SEOUL_TRAIL_API_KEY: process.env.SEOUL_TRAIL_API_KEY!,
-    };
-
-    const medicalEnv = {
-      ...commonEnv,
       NMC_HOSPITAL_ENDPOINT:
         process.env.NMC_HOSPITAL_ENDPOINT ||
         "http://apis.data.go.kr/B551182/hospInfoServicev2",
       NMC_HOSPITAL_KEY: process.env.NMC_HOSPITAL_KEY!,
-      ...safetyCacheEnv,
     };
 
     // ==========================================================================
@@ -224,11 +196,6 @@ export default $config({
     // - 양의 정수: 그 번호의 버전에 고정한다(승격·복귀). 번호는 추측하지 않고 실제 발행된 번호만 적는다.
     // 한 함수의 값만 바꾸면 나머지 함수의 Layer 참조는 그대로다.
     const dataAccessConsumers = [
-      "AuthFunction",
-      "CoursesFunction",
-      "UserFunction",
-      "WeatherFunction",
-      "MedicalFunction",
       "CourseCatalogFunction",
       "UserActivityFunction",
       "IdentityFunction",
@@ -267,76 +234,6 @@ export default $config({
     };
 
     // ==========================================================================
-    // DynamoDB Access Permission
-    // ==========================================================================
-    const dynamoDbPermissions = {
-      actions: [
-        "dynamodb:GetItem",
-        "dynamodb:PutItem",
-        "dynamodb:UpdateItem",
-        "dynamodb:DeleteItem",
-        "dynamodb:Query",
-        "dynamodb:Scan",
-        "dynamodb:BatchGetItem",
-        "dynamodb:BatchWriteItem",
-      ],
-      resources: [
-        dynamoDbArns.userTable,
-        dynamoDbArns.authDataTable,
-        dynamoDbArns.courseDataTable,
-        dynamoDbArns.userCourseTable,
-        $interpolate`${dynamoDbArns.userTable}/index/*`,
-        $interpolate`${dynamoDbArns.authDataTable}/index/*`,
-        $interpolate`${dynamoDbArns.courseDataTable}/index/*`,
-        $interpolate`${dynamoDbArns.userCourseTable}/index/*`,
-      ],
-    };
-
-    // Courses Function 전용 (#38, F3): COURSE_DATA는 읽기만 허용한다.
-    // 다른 테이블 권한은 dynamoDbPermissions와 같다. 함수별 최소 권한 전체 적용은 #53(D3)에서 한다.
-    const coursesDynamoDbPermissions = [
-      {
-        actions: dynamoDbPermissions.actions,
-        resources: [
-          dynamoDbArns.userTable,
-          dynamoDbArns.authDataTable,
-          dynamoDbArns.userCourseTable,
-          $interpolate`${dynamoDbArns.userTable}/index/*`,
-          $interpolate`${dynamoDbArns.authDataTable}/index/*`,
-          $interpolate`${dynamoDbArns.userCourseTable}/index/*`,
-        ],
-      },
-      {
-        actions: [
-          "dynamodb:GetItem",
-          "dynamodb:Query",
-          "dynamodb:Scan",
-          "dynamodb:BatchGetItem",
-        ],
-        resources: [
-          dynamoDbArns.courseDataTable,
-          $interpolate`${dynamoDbArns.courseDataTable}/index/*`,
-        ],
-      },
-    ];
-
-    // ==========================================================================
-    // Cognito Permission
-    // ==========================================================================
-    const cognitoPermissions = {
-      actions: ["cognito-idp:*"],
-      resources: ["*"],
-    };
-
-    // ==========================================================================
-    // SES Permission (Email)
-    // ==========================================================================
-    const sesPermissions = {
-      actions: ["ses:SendEmail", "ses:SendRawEmail"],
-      resources: ["*"],
-    };
-
-    // ==========================================================================
     // API Gateway
     // ==========================================================================
     const api = new sst.aws.ApiGatewayV2("Api", {
@@ -346,14 +243,6 @@ export default $config({
         allowHeaders: ["Content-Type", "Authorization", "X-Amz-Date", "X-Api-Key"],
       },
     });
-
-    // ==========================================================================
-    // S3 Permission (GPX Storage)
-    // ==========================================================================
-    const s3Permissions = {
-      actions: ["s3:GetObject"],
-      resources: [gpxBucketArn, $interpolate`${gpxBucketArn}/*`],
-    };
 
     // Cognito Authorizer 설정
     const jwtAuth = api.addAuthorizer({
@@ -365,63 +254,10 @@ export default $config({
     });
 
     // ==========================================================================
-    // Domain Functions
-    // ==========================================================================
-    
-    // Auth Function
-    const authFunction = new sst.aws.Function("AuthFunction", {
-      handler: "src/functions/auth/index.handler",
-      memory: "256 MB" as const,
-      timeout: "10 seconds" as const,
-      permissions: [dynamoDbPermissions, sesPermissions, cognitoPermissions],
-      environment: authEnv,
-      ...dataAccessConfig("AuthFunction"),
-    });
-
-    // Weather Function
-    const weatherFunction = new sst.aws.Function("WeatherFunction", {
-      handler: "src/functions/weather/index.handler",
-      memory: "256 MB" as const,
-      timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
-      environment: weatherEnv,
-      ...dataAccessConfig("WeatherFunction"),
-    });
-
-    // Courses Function
-    const coursesFunction = new sst.aws.Function("CoursesFunction", {
-      handler: "src/functions/courses/index.handler",
-      memory: "256 MB" as const,
-      timeout: "10 seconds" as const,
-      permissions: [...coursesDynamoDbPermissions, s3Permissions],
-      environment: coursesEnv,
-      ...dataAccessConfig("CoursesFunction"),
-    });
-
-    // User Function
-    const userFunction = new sst.aws.Function("UserFunction", {
-      handler: "src/functions/user/index.handler",
-      memory: "256 MB" as const,
-      timeout: "10 seconds" as const,
-      permissions: [dynamoDbPermissions],
-      environment: authEnv,
-      ...dataAccessConfig("UserFunction"),
-    });
-
-    // Medical Function
-    const medicalFunction = new sst.aws.Function("MedicalFunction", {
-      handler: "src/functions/medical/index.handler",
-      memory: "256 MB" as const,
-      timeout: "15 seconds" as const,
-      permissions: [dynamoDbPermissions, ...safetyCachePermissions],
-      environment: medicalEnv,
-      ...dataAccessConfig("MedicalFunction"),
-    });
-
-    // ==========================================================================
     // 도메인 Lambda (#52, D1): 업무 Route 23개를 도메인 4개로 나눈다.
-    // 권한·환경 변수는 각 함수가 조립하는 포트가 실제로 호출하는 것만 준다(SR2).
-    // 기존 5개 함수와 공유 권한은 #53에서 정리한다.
+    // 권한·환경 변수는 각 함수가 조립하는 포트가 실제로 호출하는 것만 준다(SR2, #53 D3).
+    // 공유 권한과 와일드카드(Cognito·SES 전체 작업, GSI 전체, 모든 자원)는 두지 않는다.
+    // tests/infra/function-iam.test.js가 조립 허용 목록(ASSEMBLY)·어댑터 코드와 1:1로 대조한다.
     // ==========================================================================
     const courseCatalogFunction = new sst.aws.Function("CourseCatalogFunction", {
       ...dataAccessConfig("CourseCatalogFunction"),
@@ -529,9 +365,7 @@ export default $config({
       memory: "256 MB",
       timeout: "15 seconds",
       environment: {
-        KMA_API_KEY: weatherEnv.KMA_API_KEY,
-        NMC_HOSPITAL_ENDPOINT: medicalEnv.NMC_HOSPITAL_ENDPOINT,
-        NMC_HOSPITAL_KEY: medicalEnv.NMC_HOSPITAL_KEY,
+        ...safetyInfoApiEnv,
         ...safetyCacheEnv,
       },
       permissions: safetyCachePermissions,

@@ -59,12 +59,35 @@ describe('저장소 전체', () => {
     expect([...allowed].sort()).toEqual([...expected].sort());
   });
 
-  test('검사 범위에 services 4개와 src/functions 조립 지점이 들어 있다', () => {
+  test('검사 범위에 도메인 서비스 4개의 핸들러가 들어 있다', () => {
     const files = scopeFiles();
     for (const svc of ['course-catalog', 'user-activity', 'identity', 'safety-info'])
       expect(files).toContain(`services/${svc}/handler.js`);
-    for (const fn of ['courses', 'user', 'auth', 'weather', 'medical'])
-      expect(files).toContain(`src/functions/${fn}/index.js`);
+  });
+
+  // #53(D3): 기존 5개 Lambda의 핸들러와 그 임시 예외(특히 User 핸들러의 7개 포트 혼합)를 지웠다.
+  test('조립 지점은 도메인 서비스 4개뿐이고 src/functions에는 상태·문서 핸들러만 남는다', () => {
+    expect(Object.keys(ASSEMBLY).sort()).toEqual([
+      'services/course-catalog/handler.js',
+      'services/identity/handler.js',
+      'services/safety-info/handler.js',
+      'services/safety-info/providers.js',
+      'services/user-activity/handler.js',
+    ]);
+    expect(scopeFiles().filter((f) => f.startsWith('src/functions/'))).toEqual([
+      'src/functions/docs/index.js',
+      'src/functions/docs/json.js',
+      'src/functions/health/index.js',
+    ]);
+  });
+
+  test('어댑터 import 예외는 P4 범위의 safety-info cacheKeys → KmaAdapter 하나뿐이다', () => {
+    expect(ADAPTER_IMPORT_EXCEPTIONS).toEqual([
+      [
+        'services/safety-info/resilience/cacheKeys.js',
+        'services/safety-info/adapters/kma/KmaAdapter.js',
+      ],
+    ]);
   });
 });
 
@@ -229,7 +252,7 @@ const VIOLATIONS = [
     'userCourseStore[...] 계산된 접근 금지',
   ],
   [
-    '기존 User 핸들러의 예외는 Identity 핸들러에 적용되지 않음',
+    'Identity 핸들러가 걷기 기록 저장소 조립',
     { 'services/identity/handler.js': handlerWith('DynamoUserProfileStore', 'DynamoWalkLog') },
     '조립 가능 목록 밖 어댑터: DynamoWalkLog (WalkLog)',
   ],
@@ -289,10 +312,10 @@ const VIOLATIONS = [
     'Identity는 UserCourseStore.recordRecent를 쓰지 않는다',
   ],
   [
-    '기존 Auth 핸들러가 비밀번호 저장소 조립 (비밀번호 변경은 User 핸들러)',
+    'SafetyInfo 핸들러가 비밀번호 저장소 조립',
     {
-      'src/functions/auth/index.js': handlerWith(
-        'DynamoUserProfileStore',
+      'services/safety-info/handler.js': handlerWith(
+        'DynamoSafetyCache',
         'DynamoPasswordCredentialStore',
       ),
     },
@@ -300,15 +323,28 @@ const VIOLATIONS = [
   ],
   [
     '확정되지 않은 이름의 포트 어댑터',
-    { 'src/functions/user/index.js': handlerWith('DynamoPasswordStore') },
+    { 'services/user-activity/handler.js': handlerWith('DynamoPasswordStore') },
     '포트를 알 수 없는 어댑터',
   ],
   [
-    '기존 Courses 핸들러가 프로필 어댑터 조립',
+    'course-catalog 핸들러가 프로필 어댑터 조립',
     {
-      'src/functions/courses/index.js': handlerWith('DynamoCourseStore', 'DynamoUserProfileStore'),
+      'services/course-catalog/handler.js': handlerWith(
+        'DynamoCourseStore',
+        'DynamoUserProfileStore',
+      ),
     },
     '조립 가능 목록 밖 어댑터: DynamoUserProfileStore (UserProfileStore)',
+  ],
+  ...['courses', 'user', 'auth', 'weather', 'medical'].map((fn) => [
+    `지운 기존 ${fn} 핸들러 경로가 다시 생겨 어댑터를 조립 (#53: 예외 없음)`,
+    { [`src/functions/${fn}/index.js`]: handlerWith('DynamoCourseStore') },
+    `src/functions/${fn}/index.js: 조립 지점(핸들러) 밖에서 구체 어댑터 import`,
+  ]),
+  [
+    '지운 기존 Weather 핸들러 경로가 다시 생겨 safety-info 조립 지점 사용',
+    { 'src/functions/weather/index.js': "require('../../../services/safety-info/providers');" },
+    'src/functions/weather/index.js: 조립 지점 밖에서 조립 지점 import: services/safety-info/providers.js',
   ],
   [
     '목록에 없는 src/functions 핸들러가 어댑터 조립',
@@ -374,9 +410,9 @@ VIOLATIONS.push(
     '핸들러가 중간 파일을 거쳐 다른 조립 지점 import',
     {
       'src/utils/providers.js': "module.exports = require('../../services/safety-info/providers');",
-      'src/functions/courses/index.js': "require('../../utils/providers');",
+      'services/course-catalog/handler.js': "require('../../src/utils/providers');",
     },
-    'src/functions/courses/index.js: 다른 파일을 거쳐 조립 지점 import 금지: services/safety-info/providers.js',
+    'services/course-catalog/handler.js: 다른 파일을 거쳐 조립 지점 import 금지: services/safety-info/providers.js',
   ],
   [
     'Identity가 UserCourseStore를 구조 분해해 쓰기 메서드 사용',
@@ -437,35 +473,8 @@ const ALLOWED = [
     },
   ],
   [
-    '기존 User 핸들러는 사용자 활동과 프로필·탈퇴·비밀번호 변경 포트를 함께 조립',
-    {
-      'src/functions/user/index.js': handlerWith(
-        'DynamoUserProfileStore',
-        'DynamoUserCourseStore',
-        'DynamoCourseStore',
-        'DynamoWalkLog',
-        'DynamoUserLocationStore',
-        'DynamoAuthTokenStore',
-        'DynamoPasswordCredentialStore',
-      ),
-    },
-  ],
-  [
-    '기존 Auth 핸들러가 프로필 저장소와 identity의 Cognito IdentityProvider 조립',
-    {
-      'src/functions/auth/index.js': `${handlerWith('DynamoUserProfileStore')}\nrequire('../../../services/identity/adapters/cognito/CognitoIdentityProvider');`,
-    },
-  ],
-  [
-    '기존 Courses 핸들러가 상대 경로로 CourseStore 조립',
-    {
-      'src/functions/courses/index.js':
-        "require('../../../layers/data-access/nodejs/adapters/dynamo/DynamoCourseStore');",
-    },
-  ],
-  [
-    'Weather 핸들러가 safety-info 조립 지점 사용',
-    { 'src/functions/weather/index.js': "require('../../../services/safety-info/providers');" },
+    'SafetyInfo 핸들러가 safety-info 조립 지점 사용',
+    { 'services/safety-info/handler.js': "require('./providers');" },
   ],
   [
     '도메인 Lambda 핸들러가 AWS SDK 클라이언트를 만들어 어댑터에 주입',

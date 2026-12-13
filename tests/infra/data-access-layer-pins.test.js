@@ -14,16 +14,20 @@ const LAYER_DIR = path.join(ROOT, 'layers/data-access/nodejs');
 const PUBLISHED = 'layer:DataAccessLayer';
 const pinned = (version) => `layer-unversioned:DataAccessLayer:${version}`;
 
-const ATTACHED = [
-  'WeatherFunction',
-  'MedicalFunction',
+/** #53(D3): Layer를 쓰는 함수는 도메인 Lambda 4개뿐이다. 기존 5개 함수는 지웠다. */
+const CONSUMERS = [
   'CourseCatalogFunction',
   'UserActivityFunction',
   'IdentityFunction',
   'SafetyInfoFunction',
 ];
-const NEWLY_ATTACHED = ['AuthFunction', 'CoursesFunction', 'UserFunction'];
-const CONSUMERS = [...NEWLY_ATTACHED, ...ATTACHED];
+const LEGACY_FUNCTIONS = [
+  'AuthFunction',
+  'CoursesFunction',
+  'UserFunction',
+  'WeatherFunction',
+  'MedicalFunction',
+];
 
 const load = (stages, stage = 'dev') =>
   loadSstConfig({ stage, files: { [PINS_FILE]: JSON.stringify({ stages }) } });
@@ -58,12 +62,9 @@ const withoutLayers = ({ functions, routes, layers, layerOptions }) => ({
   layerOptions,
 });
 
-/** 지금 배포된 환경을 흉내 낸 상태: 기존 6개는 이전 발행본 하나, Auth·Courses·User는 Layer 없음 */
+/** 지금 배포된 환경을 흉내 낸 상태: 도메인 함수 4개가 모두 이전 발행본 하나를 쓴다 */
 const OLD = 'deployed-layer-version-before-this-change';
-const currentState = () => ({
-  ...Object.fromEntries(ATTACHED.map((name) => [name, [OLD]])),
-  ...Object.fromEntries(NEWLY_ATTACHED.map((name) => [name, undefined])),
-});
+const currentState = () => Object.fromEntries(CONSUMERS.map((name) => [name, [OLD]]));
 
 describe('keep 기본값: 이미 연결된 함수는 이전 버전을 유지한다', () => {
   test('값이 없거나 "keep"인 함수에는 Layer 변경을 무시하는 Pulumi 옵션을 건다', async () => {
@@ -78,15 +79,17 @@ describe('keep 기본값: 이미 연결된 함수는 이전 버전을 유지한�
 
   test('기존 ignoreChanges 항목은 지우지 않고 layers만 더한다', async () => {
     const { functions } = await load({ dev: {} });
-    expect(optionsOf(functions.WeatherFunction, { ignoreChanges: ['description'] })).toEqual({
+    expect(optionsOf(functions.SafetyInfoFunction, { ignoreChanges: ['description'] })).toEqual({
       ignoreChanges: ['description', 'layers'],
     });
   });
 
   test('"published"와 정수 고정 함수에는 ignoreChanges를 걸지 않는다', async () => {
-    const { functions } = await load({ dev: { CoursesFunction: 'published', UserFunction: 7 } });
-    expect(functions.CoursesFunction.transform).toBeUndefined();
-    expect(functions.UserFunction.transform).toBeUndefined();
+    const { functions } = await load({
+      dev: { CourseCatalogFunction: 'published', UserActivityFunction: 7 },
+    });
+    expect(functions.CourseCatalogFunction.transform).toBeUndefined();
+    expect(functions.UserActivityFunction.transform).toBeUndefined();
   });
 
   test('keep만 있는 환경에 재배포해도 기존 함수는 상태값을 유지하고 최신 발행본을 따라가지 않는다', async () => {
@@ -100,8 +103,9 @@ describe('keep 기본값: 이미 연결된 함수는 이전 버전을 유지한�
   });
 
   test('한계: Layer 없이 이미 배포된 함수를 keep으로 두면 Layer가 연결되지 않는다', async () => {
-    const result = deploy(await load({ dev: {} }), currentState());
-    for (const name of NEWLY_ATTACHED) expect(result[name]).toBeUndefined();
+    const state = { ...currentState(), SafetyInfoFunction: undefined };
+    const result = deploy(await load({ dev: {} }), state);
+    expect(result.SafetyInfoFunction).toBeUndefined();
   });
 });
 
@@ -109,28 +113,33 @@ describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
   // #49: GET /user/stats의 누적값 무결성 검사(DynamoWalkLog.getStats)를 쓰려면 UserActivityFunction도 승격한다.
   // #52(D1): 업무 Route를 받는 CourseCatalog(S3GpxStore·getMany)와 Identity(AuthToken·PasswordCredential 등)도
   // 베이스라인 이후 추가된 Layer 어댑터를 쓰므로 발행본으로 올린다. SafetyInfo는 SafetyCache만 써서 keep이다.
+  // #53(D3): 지운 Auth·Courses·User 함수의 고정은 고정표에서도 뺐다(남기면 설정 단계에서 실패한다).
   const PROMOTED = ['UserActivityFunction', 'CourseCatalogFunction', 'IdentityFunction'];
-  const KEPT = ATTACHED.filter((name) => !PROMOTED.includes(name));
+  const KEPT = CONSUMERS.filter((name) => !PROMOTED.includes(name));
 
-  test('Auth·Courses·User는 첫 연결, UserActivity·CourseCatalog·Identity는 승격으로 명시 published이고, 나머지 3개는 기본값 keep이다', () => {
+  test('UserActivity·CourseCatalog·Identity만 명시 published이고, SafetyInfo는 기본값 keep이다', () => {
     const { stages } = JSON.parse(fs.readFileSync(PINS_FILE, 'utf8'));
-    const published = Object.fromEntries(
-      [...NEWLY_ATTACHED, ...PROMOTED].map((n) => [n, 'published']),
-    );
+    const published = Object.fromEntries(PROMOTED.map((n) => [n, 'published']));
     expect(stages).toEqual({ dev: published, production: published });
+    expect(KEPT).toEqual(['SafetyInfoFunction']);
+    for (const name of LEGACY_FUNCTIONS) {
+      expect(stages.dev).not.toHaveProperty(name);
+      expect(stages.production).not.toHaveProperty(name);
+    }
   });
 
-  test.each(['dev', 'production'])('%s에 배포하면 나머지 3개는 이전 버전 유지, 6개는 발행본 연결', async (stage) => {
+  test.each(['dev', 'production'])('%s에 배포하면 SafetyInfo는 이전 버전 유지, 3개는 발행본 연결', async (stage) => {
     const config = await loadSstConfig({ stage });
+    expect(Object.keys(config.functions).sort()).toEqual([...CONSUMERS].sort());
     const result = deploy(config, currentState());
     for (const name of KEPT) expect(result[name]).toEqual([OLD]);
-    for (const name of [...NEWLY_ATTACHED, ...PROMOTED]) expect(result[name]).toEqual([PUBLISHED]);
+    for (const name of PROMOTED) expect(result[name]).toEqual([PUBLISHED]);
   });
 
   test('고정표는 Layer 아카이브 밖에 있어 고정만 바꿔도 새 Layer 버전을 발행하지 않는다', async () => {
     expect(path.relative(LAYER_DIR, PINS_FILE).startsWith('..')).toBe(true);
     const base = await load({ dev: {} });
-    const promoted = await load({ dev: { CoursesFunction: 3 } });
+    const promoted = await load({ dev: { CourseCatalogFunction: 3 } });
     expect(promoted.layers).toEqual(base.layers);
     expect(promoted.layerOptions).toEqual(base.layerOptions);
   });
@@ -148,7 +157,7 @@ describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
 });
 
 describe('함수 하나의 승격과 복귀', () => {
-  test.each(CONSUMERS)('%s만 published로 올리면 다른 8개 함수는 그대로다', async (target) => {
+  test.each(CONSUMERS)('%s만 published로 올리면 다른 3개 함수는 그대로다', async (target) => {
     const state = currentState();
     const result = deploy(await load({ dev: { [target]: 'published' } }), state);
     const changed = CONSUMERS.filter((n) => JSON.stringify(result[n]) !== JSON.stringify(state[n]));
@@ -156,7 +165,7 @@ describe('함수 하나의 승격과 복귀', () => {
     expect(result[target]).toEqual([PUBLISHED]);
   });
 
-  test.each(CONSUMERS)('%s만 번호로 승격하면 다른 8개 함수와 Route·IAM·환경 변수는 그대로다', async (target) => {
+  test.each(CONSUMERS)('%s만 번호로 승격하면 다른 3개 함수와 Route·IAM·환경 변수는 그대로다', async (target) => {
     const state = currentState();
     const base = await load({ dev: {} });
     const promoted = await load({ dev: { [target]: 9 } });
@@ -168,9 +177,9 @@ describe('함수 하나의 승격과 복귀', () => {
   });
 
   test('승격한 함수를 이전 번호로 되돌리면 그 함수만 바뀐다', async () => {
-    const state = { ...currentState(), CoursesFunction: [pinned(5)] };
-    const result = deploy(await load({ dev: { CoursesFunction: 4 } }), state);
-    expect(result).toEqual({ ...state, CoursesFunction: [pinned(4)] });
+    const state = { ...currentState(), CourseCatalogFunction: [pinned(5)] };
+    const result = deploy(await load({ dev: { CourseCatalogFunction: 4 } }), state);
+    expect(result).toEqual({ ...state, CourseCatalogFunction: [pinned(4)] });
   });
 
   test('번호 고정을 keep으로 바꾸면 마지막으로 배포한 번호를 유지한다', async () => {
@@ -180,9 +189,9 @@ describe('함수 하나의 승격과 복귀', () => {
   });
 
   test('고정은 stage별이다: dev 승격은 production 설정에 영향을 주지 않는다', async () => {
-    const prod = await load({ dev: { CoursesFunction: 7 } }, 'production');
-    expect(prod.functions.CoursesFunction.layers).toEqual([PUBLISHED]);
-    expect(keepsLayers(prod.functions.CoursesFunction)).toBe(true);
+    const prod = await load({ dev: { CourseCatalogFunction: 7 } }, 'production');
+    expect(prod.functions.CourseCatalogFunction.layers).toEqual([PUBLISHED]);
+    expect(keepsLayers(prod.functions.CourseCatalogFunction)).toBe(true);
   });
 });
 
@@ -190,12 +199,17 @@ describe('잘못된 고정표는 배포 설정 단계에서 실패한다', () =>
   test.each([
     ['Layer를 쓰지 않는 함수 이름', { HealthFunction: 3 }, /data-access Layer를 쓰는 함수가 아니다/],
     ['오타 난 함수 이름', { CourseFunction: 3 }, /data-access Layer를 쓰는 함수가 아니다/],
-    ['0', { CoursesFunction: 0 }, /"keep", "published" 또는 양의 정수/],
-    ['음수', { CoursesFunction: -1 }, /"keep", "published" 또는 양의 정수/],
-    ['소수', { CoursesFunction: 1.5 }, /"keep", "published" 또는 양의 정수/],
-    ['숫자 문자열', { CoursesFunction: '7' }, /"keep", "published" 또는 양의 정수/],
-    ['"latest"', { CoursesFunction: 'latest' }, /"keep", "published" 또는 양의 정수/],
-    ['null', { CoursesFunction: null }, /"keep", "published" 또는 양의 정수/],
+    ...LEGACY_FUNCTIONS.map((name) => [
+      `#53에서 지운 함수 ${name}`,
+      { [name]: 'published' },
+      /data-access Layer를 쓰는 함수가 아니다/,
+    ]),
+    ['0', { CourseCatalogFunction: 0 }, /"keep", "published" 또는 양의 정수/],
+    ['음수', { CourseCatalogFunction: -1 }, /"keep", "published" 또는 양의 정수/],
+    ['소수', { CourseCatalogFunction: 1.5 }, /"keep", "published" 또는 양의 정수/],
+    ['숫자 문자열', { CourseCatalogFunction: '7' }, /"keep", "published" 또는 양의 정수/],
+    ['"latest"', { CourseCatalogFunction: 'latest' }, /"keep", "published" 또는 양의 정수/],
+    ['null', { CourseCatalogFunction: null }, /"keep", "published" 또는 양의 정수/],
   ])('%s', async (_label, stagePins, message) => {
     await expect(load({ dev: stagePins })).rejects.toThrow(message);
   });

@@ -1,109 +1,92 @@
 /**
- * #38 (F3): Courses Lambda가 COURSE_DATA에 쓰기 권한을 갖지 않는지 sst.config.ts에서 확인한다.
+ * #38 (F3, QR2.3) → #53 (D3): 코스 조회 Lambda(CourseCatalogFunction)가 COURSE_DATA에 쓰지 못하는지
+ * sst.config.ts에서 확인한다. 기존 CoursesFunction은 #53에서 지웠다.
  *
- * - sst.config.ts를 AWS 없이 평가해 각 Function에 붙는 IAM 문(statement)을 읽는다.
+ * - sst.config.ts를 AWS 없이 평가해 함수에 붙는 IAM 문(statement)을 읽는다.
  * - 배포 후 실제 AccessDenied 확인은 이 테스트로 대신할 수 없다(PR 본문 참고).
  */
 const { loadSstConfig } = require('../helpers/load-sst-config');
 
 const ARN = 'arn:aws:dynamodb:ap-northeast-2:*:table';
 
-const READ_ACTIONS = [
-  'dynamodb:GetItem',
-  'dynamodb:Query',
-  'dynamodb:Scan',
-  'dynamodb:BatchGetItem',
-];
 const WRITE_ACTIONS = [
   'dynamodb:PutItem',
   'dynamodb:UpdateItem',
   'dynamodb:DeleteItem',
   'dynamodb:BatchWriteItem',
+  'dynamodb:TransactWriteItems',
+  'dynamodb:PartiQLInsert',
+  'dynamodb:PartiQLUpdate',
+  'dynamodb:PartiQLDelete',
 ];
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-// 정책이 action을 resource에 허용하는지. 이 설정은 Allow 문만 쓰고 resource에 '*' 이외 와일드카드는 table ARN 계정 자리와 index/* 뿐이다.
+/** 정책이 action을 resource에 허용하는지. 와일드카드 작업·리소스도 허용으로 본다. */
+const matches = (pattern, value) =>
+  new RegExp(
+    `^${pattern
+      .split('*')
+      .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*')}$`,
+  ).test(value);
 const allows = (statements, action, resource) =>
   statements.some(
     (s) =>
-      s.actions.some((a) => a === action || a === 'dynamodb:*' || a === '*') &&
-      s.resources.some((r) => r === resource || r === '*'),
+      s.actions.some((a) => matches(a, action)) && s.resources.some((r) => matches(r, resource)),
   );
 
 describe.each([
   ['dev', 'ku-swt-dev-', 'ku-swt-dev-gpxbucket'],
   ['production', '', 'ku-swt-production-gpx'],
-])('%s stage', (stage, prefix, bucket) => {
-  const courseData = `${ARN}/${prefix}COURSE_DATA_TABLE`;
-  const courseDataIndex = `${courseData}/index/*`;
+])('%s stage CourseCatalogFunction', (stage, prefix, bucket) => {
+  const table = (name) => `${ARN}/${prefix}${name}`;
+  const courseData = table('COURSE_DATA_TABLE');
   const bucketArn = `arn:aws:s3:::${bucket}`;
-  const tableArns = ['USER_TABLE', 'AUTH_DATA_TABLE', 'COURSE_DATA_TABLE', 'USER_COURSE_TABLE']
-    .map((name) => `${ARN}/${prefix}${name}`);
-  const sharedDynamoDbStatement = {
-    actions: [
-      'dynamodb:GetItem',
-      'dynamodb:PutItem',
-      'dynamodb:UpdateItem',
-      'dynamodb:DeleteItem',
-      'dynamodb:Query',
-      'dynamodb:Scan',
-      'dynamodb:BatchGetItem',
-      'dynamodb:BatchWriteItem',
-    ],
-    resources: [...tableArns, ...tableArns.map((arn) => `${arn}/index/*`)],
-  };
+  let statements;
   let functions;
 
   beforeAll(async () => {
     ({ functions } = await loadSstConfig({ stage }));
+    statements = plain(functions.CourseCatalogFunction.permissions);
   });
 
-  describe('CoursesFunction의 COURSE_DATA 권한 (#38)', () => {
-    test.each(WRITE_ACTIONS)('%s 를 COURSE_DATA와 그 인덱스에 허용하지 않는다', (action) => {
-      const statements = plain(functions.CoursesFunction.permissions);
+  test('기존 CoursesFunction은 더 이상 없다', () => {
+    expect(functions).not.toHaveProperty('CoursesFunction');
+  });
+
+  test.each(WRITE_ACTIONS)('%s 를 COURSE_DATA와 그 인덱스에 허용하지 않는다 (QR2.3)', (action) => {
+    expect(allows(statements, action, courseData)).toBe(false);
+    expect(allows(statements, action, `${courseData}/index/any`)).toBe(false);
+  });
+
+  test('COURSE_DATA는 CourseStore가 쓰는 GetItem(findById)과 Scan(search)만 허용한다', () => {
+    expect(allows(statements, 'dynamodb:GetItem', courseData)).toBe(true);
+    expect(allows(statements, 'dynamodb:Scan', courseData)).toBe(true);
+    for (const action of ['dynamodb:Query', 'dynamodb:BatchGetItem'])
       expect(allows(statements, action, courseData)).toBe(false);
-      expect(allows(statements, action, courseDataIndex)).toBe(false);
-    });
-
-    test.each(READ_ACTIONS)('%s 는 COURSE_DATA와 그 인덱스에 허용한다', (action) => {
-      const statements = plain(functions.CoursesFunction.permissions);
-      expect(allows(statements, action, courseData)).toBe(true);
-      expect(allows(statements, action, courseDataIndex)).toBe(true);
-    });
-
-    test('나머지 테이블의 공유 권한과 stage GPX 버킷 읽기 권한이 있다', () => {
-      const statements = plain(functions.CoursesFunction.permissions);
-      const otherResources = sharedDynamoDbStatement.resources.filter(
-        (r) => !r.startsWith(courseData),
-      );
-      for (const resource of otherResources) {
-        for (const action of sharedDynamoDbStatement.actions) {
-          expect(allows(statements, action, resource)).toBe(true);
-        }
-      }
-      expect(statements).toContainEqual({
-        actions: ['s3:GetObject'],
-        resources: [bucketArn, `${bucketArn}/*`],
-      });
-    });
+    expect(allows(statements, 'dynamodb:Query', `${courseData}/index/any`)).toBe(false);
   });
 
-  describe('다른 함수의 권한은 그대로다', () => {
-    test.each(['AuthFunction', 'WeatherFunction', 'UserFunction', 'MedicalFunction'])(
-      '%s 는 기존 공유 DynamoDB 권한을 그대로 가진다',
-      (name) => {
-        const statements = plain(functions[name].permissions);
-        expect(statements[0]).toEqual(sharedDynamoDbStatement);
-      },
-    );
+  test.each(['USER_TABLE', 'USER_COURSE_TABLE', 'AUTH_DATA_TABLE'])(
+    '%s 에는 어떤 DynamoDB 권한도 없다',
+    (name) => {
+      for (const action of ['dynamodb:GetItem', 'dynamodb:Query', ...WRITE_ACTIONS]) {
+        expect(allows(statements, action, table(name))).toBe(false);
+        expect(allows(statements, action, `${table(name)}/index/any`)).toBe(false);
+      }
+    },
+  );
 
-    test('AuthFunction의 SES·Cognito 권한도 그대로다', () => {
-      const statements = plain(functions.AuthFunction.permissions);
-      expect(statements.slice(1)).toEqual([
-        { actions: ['ses:SendEmail', 'ses:SendRawEmail'], resources: ['*'] },
-        { actions: ['cognito-idp:*'], resources: ['*'] },
-      ]);
-    });
+  test('SAFETY_CACHE·Cognito 권한이 없고 S3는 GPX 객체 읽기만 있다', () => {
+    const json = JSON.stringify(statements);
+    expect(json).not.toContain('SAFETY_CACHE');
+    expect(json).not.toContain('cognito-idp');
+    expect(json).not.toContain('ses:');
+    expect(statements.filter((s) => s.actions.some((a) => a.startsWith('s3:')))).toEqual([
+      { actions: ['s3:GetObject'], resources: [`${bucketArn}/*`] },
+    ]);
+    expect(allows(statements, 's3:PutObject', `${bucketArn}/gpx_files/x.gpx`)).toBe(false);
+    expect(allows(statements, 's3:ListBucket', bucketArn)).toBe(false);
   });
 });

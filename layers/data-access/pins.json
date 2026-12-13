@@ -2,17 +2,11 @@
   "$comment": "#43(D9) data-access Layer 함수별 버전 고정표. 값이 없거나 \"keep\"이면 처음 만드는 함수만 이번 배포의 발행본을 연결하고, 이미 배포된 함수는 기존 Layer 참조를 유지한다. \"published\"는 이번 배포의 발행본으로 올린다(첫 Layer 연결·새 메서드 승격). 정수는 그 버전 번호에 고정한다(승격·복귀). 번호는 AWS에 실제로 발행된 값만 적는다. 한 PR에서 함수 하나의 값만 바꾼다.",
   "stages": {
     "dev": {
-      "AuthFunction": "published",
-      "CoursesFunction": "published",
-      "UserFunction": "published",
       "UserActivityFunction": "published",
       "CourseCatalogFunction": "published",
       "IdentityFunction": "published"
     },
     "production": {
-      "AuthFunction": "published",
-      "CoursesFunction": "published",
-      "UserFunction": "published",
       "UserActivityFunction": "published",
       "CourseCatalogFunction": "published",
       "IdentityFunction": "published"
