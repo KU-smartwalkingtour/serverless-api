@@ -38,7 +38,6 @@ describe('KmaAdapter', () => {
 
   test('기상청 카테고리를 내부 필드로 번역하고 시각순으로 묶는다', async () => {
     const http = fakeHttp({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstOk,
     });
     const slots = await new KmaAdapter({ authKey: 'k', http, now }).getForecast(LOC);
@@ -59,13 +58,13 @@ describe('KmaAdapter', () => {
     expect(slots[1].lightning).toBe('0');
     // 내부 모델에 기상청 코드가 남지 않는다
     expect(Object.keys(slots[0]).some((k) => /^[A-Z0-9]{3}$/.test(k))).toBe(false);
-    expect(http.calls[1].params).toMatchObject({ nx: 62, ny: 126, base_time: '2000' });
+    expect(http.calls).toHaveLength(1); // #143: 격자 변환은 외부 호출 없이 계산
+    expect(http.calls[0].params).toMatchObject({ nx: 62, ny: 126, base_time: '2000' });
   });
 
   test('모르는 카테고리는 버린다', async () => {
     const items = [...f.kmaFcstItems, { fcstTime: '2100', category: 'XYZ', fcstValue: '9' }];
     const http = fakeHttp({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: {
         response: { header: { resultCode: '00' }, body: { items: { item: items } } },
       },
@@ -76,7 +75,6 @@ describe('KmaAdapter', () => {
 
   test('공개 응답 형식으로 되돌리면 기존 키와 같다', async () => {
     const http = fakeHttp({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstOk,
     });
     const slots = await new KmaAdapter({ authKey: 'k', http, now }).getForecast(LOC);
@@ -241,5 +239,34 @@ describe('GET /medical/search 요청 번역', () => {
     const adapter = new NmcAdapter({ endpoint: f.NMC_ENDPOINT, serviceKey: 'svc', http });
     await adapter.search(toMedicalQuery({ Q0: '서울특별시', ServiceKey: 'attacker-key' }));
     expect(http.calls[0].params.ServiceKey).toBe('svc');
+  });
+});
+
+describe('toKmaGrid (#143, 기상청 LCC 격자 변환)', () => {
+  const { toKmaGrid } = require('../../../services/safety-info/adapters/kma/grid');
+
+  test.each([
+    ['픽스처 (기상청 격자 API 응답과 같음)', '127.0793', '37.5407', { nx: 62, ny: 126 }],
+    ['서울시청', 126.978, 37.5665, { nx: 60, ny: 127 }],
+    ['부산시청', 129.0756, 35.1796, { nx: 98, ny: 76 }],
+    ['제주시', 126.5312, 33.4996, { nx: 53, ny: 38 }],
+  ])('%s → 격자', (_, lon, lat, grid) => {
+    expect(toKmaGrid(lon, lat)).toEqual(grid);
+  });
+
+  test.each([
+    ['숫자가 아님', 'abc', '37.5'],
+    ['빈 값', undefined, '37.5'],
+    ['위도 범위 밖', '127', '90'],
+  ])('%s → null', (_, lon, lat) => {
+    expect(toKmaGrid(lon, lat)).toBeNull();
+  });
+
+  test('좌표가 잘못되면 외부를 부르지 않고 KMA_API_ERROR', async () => {
+    const http = fakeHttp({});
+    await expect(
+      new KmaAdapter({ authKey: 'k', http }).getForecast({ lon: 'abc', lat: '37.5' }),
+    ).rejects.toMatchObject({ code: 'KMA_API_ERROR', statusCode: 500 });
+    expect(http.calls).toEqual([]);
   });
 });

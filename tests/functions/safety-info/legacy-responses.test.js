@@ -42,7 +42,6 @@ const routeAxios = (routes) => {
 };
 
 const kmaOk = {
-  [f.KMA_GRID_URL]: f.kmaGridText,
   [f.KMA_FCST_URL]: f.kmaFcstOk,
 };
 
@@ -91,7 +90,6 @@ describe('GET /weather (통합)', () => {
 
   test('날씨 실패(resultCode 03), 대기질 성공 → 200, weather null, unavailable', async () => {
     routeAxios({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
       [f.OPEN_METEO_URL]: f.openMeteoOk,
     });
@@ -112,7 +110,7 @@ describe('GET /weather (통합)', () => {
 
   test('둘 다 실패 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
-      [f.KMA_GRID_URL]: networkError(),
+      [f.KMA_FCST_URL]: httpError(502, 'Bad Gateway'),
       [f.OPEN_METEO_URL]: httpError(503, { reason: 'busy' }),
     });
     expect(await invoke(safetyInfoHandler, 'GET /weather', Q)).toMatchSnapshot();
@@ -129,32 +127,28 @@ describe('GET /weather/summary', () => {
     expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
-  test('격자 변환 네트워크 오류 → 503 KMA_API_ERROR', async () => {
-    routeAxios({ [f.KMA_GRID_URL]: networkError('timeout of 0ms') });
-    expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
-  });
-
-  test('격자 변환 응답 형식 오류 → 503 KMA_API_ERROR', async () => {
-    routeAxios({ [f.KMA_GRID_URL]: '#START7777\n' });
-    expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
+  // #143: 격자 변환은 로컬 계산이라 격자 API 장애 응답(503 KMA_API_ERROR) 경로는 없어졌다.
+  test('격자 변환 API를 부르지 않고 예보만 조회한다 (#143)', async () => {
+    routeAxios(kmaOk);
+    const { calls } = await invoke(safetyInfoHandler, 'GET /weather/summary', Q);
+    expect(calls.map((c) => c.url)).toEqual([f.KMA_FCST_URL]);
+    expect(calls[0].params).toMatchObject({ nx: 62, ny: 126 });
   });
 
   test('예보 resultCode 03 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: f.kmaFcstNoData,
     });
     expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('예보 응답 header 없음 → 503 WEATHER_API_ERROR', async () => {
-    routeAxios({ [f.KMA_GRID_URL]: f.kmaGridText, [f.KMA_FCST_URL]: {} });
+    routeAxios({ [f.KMA_FCST_URL]: {} });
     expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();
   });
 
   test('예보 HTTP 오류 → 503 WEATHER_API_ERROR', async () => {
     routeAxios({
-      [f.KMA_GRID_URL]: f.kmaGridText,
       [f.KMA_FCST_URL]: httpError(502, 'Bad Gateway'),
     });
     expect(await invoke(safetyInfoHandler, 'GET /weather/summary', Q)).toMatchSnapshot();

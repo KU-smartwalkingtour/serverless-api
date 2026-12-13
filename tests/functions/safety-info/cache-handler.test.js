@@ -76,16 +76,15 @@ afterEach(() => {
 
 test('GET /weather: 두 번째 요청은 외부 호출 없이 같은 응답', async () => {
   routeAxios({
-    [f.KMA_GRID_URL]: f.kmaGridText,
     [f.KMA_FCST_URL]: f.kmaFcstOk,
     [f.OPEN_METEO_URL]: f.openMeteoOk,
   });
 
   const first = await invoke(safetyInfoHandler, 'GET /weather', Q);
-  expect(axios.get).toHaveBeenCalledTimes(3);
+  expect(axios.get).toHaveBeenCalledTimes(2); // 예보, 대기질 (#143: 격자는 로컬 계산)
   const second = await invoke(safetyInfoHandler, 'GET /weather', Q);
 
-  expect(axios.get).toHaveBeenCalledTimes(3);
+  expect(axios.get).toHaveBeenCalledTimes(2); // 예보, 대기질 (#143: 격자는 로컬 계산)
   expect(second).toEqual(first);
   expect(first.statusCode).toBe(200);
   const puts = ddbMock.commandCalls(PutCommand).map((c) => c.args[0].input);
@@ -106,7 +105,6 @@ test('GET /weather: 두 번째 요청은 외부 호출 없이 같은 응답', as
 
 test('GET /weather/summary와 GET /weather가 같은 날씨 캐시를 쓴다', async () => {
   routeAxios({
-    [f.KMA_GRID_URL]: f.kmaGridText,
     [f.KMA_FCST_URL]: f.kmaFcstOk,
     [f.OPEN_METEO_URL]: f.openMeteoOk,
   });
@@ -150,12 +148,10 @@ test('SAFETY_CACHE_TABLE_NAME이 없으면(production) DynamoDB를 부르지 않
 
 describe('부분 응답 (#64, D16)', () => {
   const okRoutes = {
-    [f.KMA_GRID_URL]: f.kmaGridText,
     [f.KMA_FCST_URL]: f.kmaFcstOk,
     [f.OPEN_METEO_URL]: f.openMeteoOk,
   };
   const downRoutes = {
-    [f.KMA_GRID_URL]: new Error('KMA down'),
     [f.KMA_FCST_URL]: new Error('KMA down'),
     [f.OPEN_METEO_URL]: new Error('Open-Meteo down'),
   };

@@ -50,7 +50,7 @@ const PROVIDERS = [
       new KmaAdapter({
         authKey: 'k',
         now,
-        http: httpByUrl({ [f.KMA_GRID_URL]: f.kmaGridText, [f.KMA_FCST_URL]: f.kmaFcstOk }),
+        http: httpByUrl({ [f.KMA_FCST_URL]: f.kmaFcstOk }),
       }),
     failing: (http) => new KmaAdapter({ authKey: 'k', now, http }),
     memory: () => new FixedWeatherProvider([{ time: '2100', temperature: '1' }]),

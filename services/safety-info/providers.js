@@ -20,7 +20,7 @@ const {
  *
  * 제공자를 바꾸려면 어댑터를 하나 추가하고 createSafetyProviders의 해당 줄만 바꾼다(QR1.2, OCP).
  * 장애 대응 정책은 같은 포트를 구현한 래퍼로 바깥부터 감싼다(D15, P4 1절):
- *   캐시 → Circuit Breaker → 재시도 → 기한 → 어댑터
+ *   캐시 → Circuit Breaker → 재시도 → 기한(시도당 timeout 포함) → 어댑터
  * 캐시 래퍼는 안쪽이 실패하면 stale 값을 대신 준다(D16). 캐시가 없으면(SAFETY_CACHE_TABLE_NAME 없음)
  * stale도 없으므로 실패는 그대로 unavailable이 된다.
  */
@@ -32,7 +32,10 @@ const HOUR = 60 * 60 * SECOND;
  * 수치는 #70 dev 실측(2026-12-13, 공유 dev, docs/operations/DEV_MEASUREMENTS.md)으로 확정했다.
  * - budgetMs 3초 유지: 기상청은 0.5초 안에 답하거나(정상 8회 중 5회) 3초가 지나도 답이 없었다(20회 중 11회).
  *   기한을 늘려도 효과가 작다. 대기질은 p95 375ms로 여유가 있다. 사용자 응답은 기한 + 약 0.1~0.2초다.
- * - 재시도: 첫 시도가 남은 기한 전체를 쓰므로 응답이 멈춘 경우에는 재시도할 시간이 없다. 시도당 timeout은 #143에서 다룬다.
+ * - attemptTimeoutMs 1.5초(#143): 전에는 첫 시도가 남은 기한 전체를 써서, 응답이 멈추면 재시도할 시간이 없었다.
+ *   시도 하나를 1.5초에서 끊고 남은 기한(대기 0.1~0.3초 뒤 약 1.2~1.4초) 안에서 한 번 더 부른다.
+ *   기상청 정상 응답은 대부분 0.5초 안이었다. 1.2~2.7초짜리 정상 응답은 격자 변환 API와 예보 조회를 합친 시간이었고,
+ *   #143에서 격자 변환을 로컬 계산으로 바꿔 외부 호출이 1번이 됐다. 효과는 dev에서 다시 잰다.
  * - failureThreshold·openMs: 실측 중 차단이 열리지 않았다(실패가 성공 사이에 섞여 연속 5회가 되지 않음). #65에서 검증한다.
  * - ttlMs: 캐시 적중은 30~80ms다. 기상청 초단기예보 갱신 주기(1시간)에 맞춰 날씨·대기질 1시간을 유지한다.
  *   의료시설 1일은 dev에서 외부 API가 503을 줘 측정하지 못했다(#144).
@@ -42,6 +45,7 @@ const SETTINGS = {
   retries: 1,
   retryBaseDelayMs: 200,
   minAttemptMs: 300, // 재시도 한 번에 최소로 남아 있어야 할 시간
+  attemptTimeoutMs: 1.5 * SECOND, // 시도 하나의 최대 시간. 넘으면 끊고 재시도한다(#143)
   failureThreshold: 5,
   openMs: 30 * SECOND,
   ttlMs: { weather: HOUR, airQuality: HOUR, medical: 24 * HOUR },
@@ -91,7 +95,12 @@ const buildSafetyProviders = (adapters, options = {}) => {
   const resilient = (name) => {
     const { port, keyOf, staleKeyOf } = PROVIDERS[name];
     let provider = assertImplements(port, adapters[name]);
-    provider = withDeadline(port, provider, { provider: name, budgetMs: settings.budgetMs, now });
+    provider = withDeadline(port, provider, {
+      provider: name,
+      budgetMs: settings.budgetMs,
+      attemptTimeoutMs: settings.attemptTimeoutMs,
+      now,
+    });
     provider = withRetry(port, provider, {
       provider: name,
       budgetMs: settings.budgetMs,
