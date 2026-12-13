@@ -266,6 +266,7 @@ export default $config({
       timeout: "10 seconds",
       environment: {
         COURSE_DATA_TABLE_NAME: tableNames.courseData,
+        USER_COURSE_TABLE_NAME: tableNames.userCourse,
         GPX_BUCKET_NAME: gpxBucketName,
       },
       permissions: [
@@ -276,6 +277,9 @@ export default $config({
         },
         // GpxStore: getCoordinates(GetObject)
         { actions: ["s3:GetObject"], resources: [$interpolate`${gpxBucketArn}/*`] },
+        // UserCourseStore: recordRecent(returnRecord:false) 조건부 UpdateItem만 (#55, D13).
+        // 기록 시각을 다시 읽지 않으므로 GetItem은 주지 않는다.
+        { actions: ["dynamodb:UpdateItem"], resources: [dynamoDbArns.userCourseTable] },
       ],
     });
 

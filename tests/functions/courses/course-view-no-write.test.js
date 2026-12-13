@@ -6,6 +6,8 @@
  * - 이 테스트는 핸들러를 그대로 호출하고 AWS SDK만 aws-sdk-client-mock으로 바꿔 끼운다.
  *   실제 AWS 자원에는 접근하지 않는다.
  * - 응답 스냅샷은 7aed617 코드에서 먼저 만든 것이다. 응답이 바뀌면 실패해야 한다(CON-2).
+ * - #55 (D13): 로그인 사용자의 조회는 COURSE_DATA가 아니라 USER_COURSE의 RECENT#<courseId>에
+ *   조건부 UpdateItem 한 번으로 기록한다(GetItem 없음). 비로그인·404는 기록하지 않고, 쓰기 실패는 500이다.
  */
 const { Readable } = require('stream');
 const { mockClient } = require('aws-sdk-client-mock');
@@ -63,6 +65,32 @@ const ddbCalls = () => ddbMock.calls().map(summarize);
 
 const parse = (res) => ({ ...res, body: JSON.parse(res.body) });
 
+const courseDataWrites = () =>
+  writeCalls().filter(({ input }) => input.TableName === TABLES.COURSE_DATA);
+const userCourseCalls = () =>
+  ddbCalls().filter(({ input }) => input.TableName === TABLES.USER_COURSE);
+
+/** 최근 본 코스 조건부 기록 1건(PUT recent-courses와 같은 조건식). */
+const expectRecentRecorded = (courseId = COURSE_ID) => {
+  const calls = userCourseCalls();
+  expect(calls.map(({ command }) => command)).toEqual(['UpdateCommand']);
+  expect(calls[0].input).toEqual(
+    expect.objectContaining({
+      TableName: TABLES.USER_COURSE,
+      Key: { user_id: USER_ID, sort_key: `RECENT#${courseId}` },
+      ConditionExpression:
+        'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
+      ExpressionAttributeValues: { ':cid': courseId, ':at': expect.any(String) },
+    }),
+  );
+  expect(ddbMock.commandCalls(GetCommand, { TableName: TABLES.USER_COURSE })).toHaveLength(0);
+};
+
+const conditionFailed = () =>
+  Object.assign(new Error('The conditional request failed'), {
+    name: 'ConditionalCheckFailedException',
+  });
+
 beforeEach(() => {
   ddbMock.reset();
   s3Mock.reset();
@@ -85,21 +113,50 @@ beforeEach(() => {
     .callsFake(() => ({ Body: Readable.from([Buffer.from(gpxXml)]) }));
 });
 
+const COURSE_READ = { TableName: TABLES.COURSE_DATA, Key: { course_id: COURSE_ID } };
+
 describe('GET /courses/{courseId} (코스 상세)', () => {
-  test.each([
-    ['로그인 사용자', USER_ID],
-    ['비로그인 사용자', null],
-  ])('%s: COURSE_DATA에 쓰지 않고 읽기 1건만 보낸다', async (_label, userId) => {
-    const res = await handler(buildEvent(detailRoute, COURSE_ID, userId));
+  test('로그인 사용자: COURSE_DATA에 쓰지 않고, USER_COURSE에 조건부 UpdateItem 1건만 기록한다', async () => {
+    const res = await handler(buildEvent(detailRoute, COURSE_ID, USER_ID));
+    await flushPendingWork();
+
+    expect(res.statusCode).toBe(200);
+    expect(courseDataWrites()).toEqual([]);
+    expect(ddbCalls()).toEqual([
+      { command: 'GetCommand', input: COURSE_READ },
+      expect.objectContaining({ command: 'UpdateCommand' }),
+    ]);
+    expectRecentRecorded();
+  });
+
+  test('비로그인 사용자: COURSE_DATA 읽기 1건만 보내고 USER_COURSE에 쓰지 않는다', async () => {
+    const res = await handler(buildEvent(detailRoute, COURSE_ID, null));
     await flushPendingWork();
 
     expect(res.statusCode).toBe(200);
     expect(writeCalls()).toEqual([]);
-    expect(ddbCalls()).toHaveLength(1);
-    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toEqual({
-      TableName: TABLES.COURSE_DATA,
-      Key: { course_id: COURSE_ID },
-    });
+    expect(ddbCalls()).toEqual([{ command: 'GetCommand', input: COURSE_READ }]);
+  });
+
+  test('이미 더 늦은 기록이 있어 조건 실패여도 GetItem 없이 200이다', async () => {
+    ddbMock.on(UpdateCommand, { TableName: TABLES.USER_COURSE }).rejects(conditionFailed());
+
+    const res = await handler(buildEvent(detailRoute, COURSE_ID, USER_ID));
+
+    expect(res.statusCode).toBe(200);
+    expectRecentRecorded();
+  });
+
+  test('최근 기록 쓰기가 실패하면 숨기지 않고 500 UNEXPECTED_ERROR다', async () => {
+    ddbMock
+      .on(UpdateCommand, { TableName: TABLES.USER_COURSE })
+      .rejects(Object.assign(new Error('처리량 초과'), { name: 'ThrottlingException' }));
+
+    const res = parse(await handler(buildEvent(detailRoute, COURSE_ID, USER_ID)));
+
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('UNEXPECTED_ERROR');
+    expect(courseDataWrites()).toEqual([]);
   });
 
   test('응답 형식이 7aed617과 같다 (CON-2)', async () => {
@@ -118,6 +175,7 @@ describe('GET /courses/{courseId} (코스 상세)', () => {
     await flushPendingWork();
 
     expect(writeCalls()).toEqual([]);
+    expect(userCourseCalls()).toEqual([]);
     expect(parse(res)).toMatchSnapshot({
       body: { timestamp: expect.any(String) },
     });
@@ -125,16 +183,44 @@ describe('GET /courses/{courseId} (코스 상세)', () => {
 });
 
 describe('GET /courses/{courseId}/coordinates (코스 좌표)', () => {
-  test.each([
-    ['로그인 사용자', USER_ID],
-    ['비로그인 사용자', null],
-  ])('%s: DynamoDB를 호출하지 않는다', async (_label, userId) => {
-    const res = await handler(buildEvent(coordinatesRoute, COURSE_ID, userId));
+  test('로그인 사용자: COURSE_DATA를 읽거나 쓰지 않고 USER_COURSE에 조건부 UpdateItem 1건만 기록한다', async () => {
+    const res = await handler(buildEvent(coordinatesRoute, COURSE_ID, USER_ID));
+    await flushPendingWork();
+
+    expect(res.statusCode).toBe(200);
+    // 코스 존재는 GPX로 판단하고 CourseStore를 다시 읽지 않는다.
+    expect(ddbCalls().map(({ command }) => command)).toEqual(['UpdateCommand']);
+    expectRecentRecorded();
+    expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(1);
+  });
+
+  test('비로그인 사용자: DynamoDB를 호출하지 않는다', async () => {
+    const res = await handler(buildEvent(coordinatesRoute, COURSE_ID, null));
     await flushPendingWork();
 
     expect(res.statusCode).toBe(200);
     expect(ddbCalls()).toEqual([]);
     expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(1);
+  });
+
+  test('조건 실패여도 GetItem 없이 200이다', async () => {
+    ddbMock.on(UpdateCommand, { TableName: TABLES.USER_COURSE }).rejects(conditionFailed());
+
+    const res = await handler(buildEvent(coordinatesRoute, COURSE_ID, USER_ID));
+
+    expect(res.statusCode).toBe(200);
+    expectRecentRecorded();
+  });
+
+  test('최근 기록 쓰기가 실패하면 500 UNEXPECTED_ERROR다', async () => {
+    ddbMock
+      .on(UpdateCommand, { TableName: TABLES.USER_COURSE })
+      .rejects(new Error('네트워크 오류'));
+
+    const res = parse(await handler(buildEvent(coordinatesRoute, COURSE_ID, USER_ID)));
+
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('UNEXPECTED_ERROR');
   });
 
   test('응답 형식이 7aed617과 같다 (CON-2)', async () => {

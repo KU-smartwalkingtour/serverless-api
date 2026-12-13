@@ -10,9 +10,13 @@
  * @property {(input:{userId:string, courseId:string, savedAt:string}) => Promise<{created:boolean}>} save
  *   SAVED가 없을 때만 만든다. 이미 있으면 최초 saved_at을 유지하고 created:false.
  * @property {(input:{userId:string, courseId:string}) => Promise<{removed:boolean}>} remove
- * @property {(input:{userId:string, courseId:string, viewedAt:string}) => Promise<{created:boolean, viewed_at:string, updated_at:string}>} recordRecent
+ * @property {(input:{userId:string, courseId:string, viewedAt:string, returnRecord?:boolean}) => Promise<{created:boolean, viewed_at:string, updated_at:string} | {created:boolean, updated:boolean}>} recordRecent
  *   사용자·코스별 RECENT 하나. 최초 viewed_at 유지, 더 늦은 시각일 때만 updated_at 갱신.
- *   반환한 viewed_at·updated_at은 이 호출 직후 저장된 행의 값이다(#49). 목록 인덱스를 다시 읽어 추측하지 않는다.
+ *   returnRecord(기본 true): 반환한 viewed_at·updated_at은 이 호출 직후 저장된 행의 값이다(#49).
+ *   목록 인덱스를 다시 읽어 추측하지 않는다.
+ *   returnRecord:false(#55 · D13): 저장된 시각을 읽지 않고 { created, updated }만 돌려준다.
+ *   created는 새 행을 만들었는지, updated는 이 호출이 행을 바꿨는지다(같거나 이른 시각이면 둘 다 false).
+ *   DynamoDB 구현은 조건부 UpdateItem 한 번으로 끝나 GetItem 권한이 필요 없다.
  * @property {(input:{userId:string, courseId:string}) => Promise<{removed:boolean}>} removeRecent
  * @property {(input:ListQuery) => Promise<{items:Saved[], nextCursor?:string}>} listSaved
  * @property {(input:ListQuery) => Promise<{items:Recent[], nextCursor?:string}>} listRecent

@@ -2,6 +2,12 @@
  * #48 · D6, D8, QR1.3. 코스 탐색·상세·경로 유스케이스를 메모리 어댑터로 AWS 없이 검증한다.
  */
 const { InMemoryCourseStore } = require('data-access/adapters/memory/InMemoryCourseStore');
+const {
+  InMemoryUserCourseStore,
+} = require('data-access/adapters/memory/InMemoryUserCourseStore');
+const {
+  makeListRecentCourses,
+} = require('../../../services/user-activity/application/recentCourses');
 const { makeSearchCourses } = require('../../../services/course-catalog/application/searchCourses');
 const {
   makeGetHomeCourses,
@@ -181,5 +187,127 @@ describe('getCourseRoute', () => {
     const failure = new Error('DataIntegrityError');
     const broken = { getCoordinates: async () => Promise.reject(failure) };
     await expect(makeGetCourseRoute({ gpxStore: broken })(COURSE_ID)).rejects.toBe(failure);
+  });
+});
+
+/**
+ * #55 · D13 (ADR 0001): 상세·좌표 조회의 최근 본 코스 기록은 UserCourseStore.recordRecent 하나로 남긴다.
+ * 응답에 기록 시각이 필요 없으므로 returnRecord:false로 부르고, 쓰기를 기다린 뒤 응답한다.
+ */
+describe('상세·좌표 조회의 최근 본 코스 기록 (#55)', () => {
+  const VIEWED_AT = '2026-12-01T03:00:00.000Z';
+  const now = () => VIEWED_AT;
+  const coordinates = [
+    { lat: 37.6872, lon: 127.0464 },
+    { lat: 37.688012, lon: 127.047123 },
+  ];
+  const gpxStore = { getCoordinates: async (id) => (id === 'far' ? coordinates : null) };
+
+  /** recordRecent 호출을 기록하고, 응답 전에 쓰기가 끝났는지(await) 표시한다. */
+  const spyStore = (impl = async () => ({ created: true, updated: true })) => {
+    const calls = [];
+    const store = {
+      settled: false,
+      recordRecent: async (input) => {
+        calls.push(input);
+        const result = await impl(input);
+        await new Promise((resolve) => setImmediate(resolve));
+        store.settled = true;
+        return result;
+      },
+    };
+    return { store, calls };
+  };
+
+  const cases = [
+    [
+      '상세',
+      (userCourseStore) =>
+        makeGetCourseDetail({ courseStore: store(), userCourseStore, now }),
+      rows[1],
+    ],
+    ['좌표', (userCourseStore) => makeGetCourseRoute({ gpxStore, userCourseStore, now }), coordinates],
+  ];
+
+  test.each(cases)(
+    '%s: 로그인 사용자는 returnRecord:false로 기록을 기다린 뒤 응답한다',
+    async (_label, make, expected) => {
+      const { store: userCourseStore, calls } = spyStore();
+
+      await expect(make(userCourseStore)('far', { userId: 'u1' })).resolves.toEqual(expected);
+
+      expect(calls).toEqual([
+        { userId: 'u1', courseId: 'far', viewedAt: VIEWED_AT, returnRecord: false },
+      ]);
+      expect(userCourseStore.settled).toBe(true);
+    },
+  );
+
+  test.each(cases)('%s: 비로그인은 기록하지 않고 응답한다', async (_label, make, expected) => {
+    const { store: userCourseStore, calls } = spyStore();
+
+    await expect(make(userCourseStore)('far')).resolves.toEqual(expected);
+    await expect(make(userCourseStore)('far', { userId: null })).resolves.toEqual(expected);
+    // 비로그인이면 저장소를 조립하지 않아도(null) 된다.
+    await expect(make(null)('far', {})).resolves.toEqual(expected);
+
+    expect(calls).toEqual([]);
+  });
+
+  test.each(cases)('%s: 없는 코스는 404이고 기록하지 않는다', async (_label, make) => {
+    const { store: userCourseStore, calls } = spyStore();
+
+    await expect(make(userCourseStore)('no_such_course', { userId: 'u1' })).rejects.toMatchObject({
+      code: ERROR_CODES.COURSE_NOT_FOUND,
+      statusCode: 404,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test.each(cases)('%s: 기록 실패는 숨기지 않고 그대로 전파한다', async (_label, make) => {
+    const failure = new Error('USER_COURSE 쓰기 실패');
+    const { store: userCourseStore } = spyStore(async () => Promise.reject(failure));
+
+    await expect(make(userCourseStore)('far', { userId: 'u1' })).rejects.toBe(failure);
+  });
+
+  test('좌표 조회는 코스 존재를 GPX로만 판단하고 CourseStore를 읽지 않는다', async () => {
+    const { store: userCourseStore, calls } = spyStore();
+    const courseStore = { findById: jest.fn() };
+
+    await makeGetCourseRoute({ gpxStore, userCourseStore, now, courseStore })('far', {
+      userId: 'u1',
+    });
+
+    expect(courseStore.findById).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+  });
+
+  test('UserCourseStore를 공유하면 CourseCatalog 조회 기록이 UserActivity 최근 목록에 나타난다', async () => {
+    const courseStore = store();
+    const userCourseStore = new InMemoryUserCourseStore();
+    const at = (minute) => new Date(Date.UTC(2026, 11, 1, 3, minute)).toISOString();
+
+    await makeGetCourseDetail({ courseStore, userCourseStore, now: () => at(1) })('far', {
+      userId: 'u1',
+    });
+    await makeGetCourseRoute({ gpxStore, userCourseStore, now: () => at(5) })('far', {
+      userId: 'u1',
+    });
+    await makeGetCourseDetail({ courseStore, userCourseStore, now: () => at(3) })('near', {
+      userId: 'u1',
+    });
+    // 다른 사용자와 비로그인 조회는 u1 목록에 섞이지 않는다.
+    await makeGetCourseDetail({ courseStore, userCourseStore, now: () => at(9) })('mid', {
+      userId: 'u2',
+    });
+    await makeGetCourseDetail({ courseStore, userCourseStore, now: () => at(9) })('unknown');
+
+    const recent = await makeListRecentCourses({ courseStore, userCourseStore })('u1');
+
+    expect(recent.map((row) => [row.course_id, row.viewed_at, row.updated_at])).toEqual([
+      ['far', at(1), at(5)],
+      ['near', at(3), at(3)],
+    ]);
   });
 });

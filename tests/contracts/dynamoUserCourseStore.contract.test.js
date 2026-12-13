@@ -131,6 +131,64 @@ describe('DynamoUserCourseStore 저장 형식과 조건식', () => {
     ).rejects.toMatchObject({ name: 'StoreError' });
   });
 
+  test('recordRecent(returnRecord:false)는 조건부 Update 한 번뿐이고 조건 실패여도 GetCommand를 부르지 않는다 (#55)', async () => {
+    const { store, table } = harness;
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(1), returnRecord: false }),
+    ).resolves.toEqual({ created: true, updated: true });
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(5), returnRecord: false }),
+    ).resolves.toEqual({ created: false, updated: true });
+    // 같은 시각과 이른 시각은 조건 실패다.
+    for (const minute of [5, 3]) {
+      await expect(
+        store.recordRecent({
+          userId: 'u',
+          courseId: 'c1',
+          viewedAt: at(minute),
+          returnRecord: false,
+        }),
+      ).resolves.toEqual({ created: false, updated: false });
+    }
+
+    expect(inputs(UpdateCommand)).toHaveLength(4);
+    for (const input of inputs(UpdateCommand))
+      expect(input).toEqual(
+        expect.objectContaining({
+          Key: { user_id: 'u', sort_key: 'RECENT#c1' },
+          ConditionExpression:
+            'attribute_not_exists(sort_key) OR attribute_not_exists(updated_at) OR updated_at < :at',
+        }),
+      );
+    expect(inputs(GetCommand)).toEqual([]);
+    expect(inputs(QueryCommand)).toEqual([]);
+    expect(table.items()).toEqual([
+      { user_id: 'u', sort_key: 'RECENT#c1', course_id: 'c1', viewed_at: at(1), updated_at: at(5) },
+    ]);
+  });
+
+  test('recordRecent(returnRecord:false)는 조건 실패를 재시도하지 않고, 다른 오류는 그대로 전파한다 (#55)', async () => {
+    const { store, table } = harness;
+    const conditionFailed = Object.assign(new Error('The conditional request failed'), {
+      name: 'ConditionalCheckFailedException',
+    });
+    table.mock.on(UpdateCommand).rejects(conditionFailed);
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(2), returnRecord: false }),
+    ).resolves.toEqual({ created: false, updated: false });
+    expect(inputs(UpdateCommand)).toHaveLength(1);
+    expect(inputs(GetCommand)).toEqual([]);
+
+    const error = Object.assign(new Error('처리량 초과'), {
+      name: 'ProvisionedThroughputExceededException',
+    });
+    table.mock.on(UpdateCommand).rejects(error);
+    await expect(
+      store.recordRecent({ userId: 'u', courseId: 'c1', viewedAt: at(3), returnRecord: false }),
+    ).rejects.toBe(error);
+    expect(inputs(GetCommand)).toEqual([]);
+  });
+
   test('목록은 GSI를 최신순으로 읽고 다른 종류의 행은 거른다', async () => {
     const { store, table } = harness;
     // 레거시 데이터에 updated_at이 붙은 SAVED 행이 있어도 최근 목록에 섞이지 않는다.

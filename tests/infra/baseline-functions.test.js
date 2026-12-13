@@ -157,8 +157,17 @@ describe.each(['dev', 'production'])('%s 도메인 Lambda', (stage) => {
 
     check(
       functions.CourseCatalogFunction,
-      { COURSE_DATA_TABLE_NAME: courseData, GPX_BUCKET_NAME: gpx.name },
-      [grant(table(courseData), 'GetItem', 'Scan'), grant(gpx.arn + '/*', 's3:GetObject')],
+      {
+        COURSE_DATA_TABLE_NAME: courseData,
+        USER_COURSE_TABLE_NAME: userCourse,
+        GPX_BUCKET_NAME: gpx.name,
+      },
+      [
+        grant(table(courseData), 'GetItem', 'Scan'),
+        grant(gpx.arn + '/*', 's3:GetObject'),
+        // #55 · D13: 최근 본 코스 기록은 조건부 UpdateItem만
+        grant(table(userCourse), 'UpdateItem'),
+      ],
     );
     check(
       functions.UserActivityFunction,

@@ -6,7 +6,12 @@ const { invoke, useFixedClock } = require('../helpers/api-harness');
 
 const { Readable } = require('stream');
 const { mockClient } = require('aws-sdk-client-mock');
-const { DynamoDBDocumentClient, GetCommand, ScanCommand } = require('@aws-sdk/lib-dynamodb');
+const {
+  DynamoDBDocumentClient,
+  GetCommand,
+  ScanCommand,
+  UpdateCommand,
+} = require('@aws-sdk/lib-dynamodb');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 
 const { handler } = require('../../services/course-catalog/handler');
@@ -35,6 +40,8 @@ beforeEach(() => {
   ddbMock
     .on(ScanCommand, { TableName: TABLES.COURSE_DATA })
     .callsFake(() => ({ Items: courseList() }));
+  // #55 · D13: 로그인 사용자의 상세·좌표 조회는 최근 본 코스를 조건부 UpdateItem으로 기록한다(응답은 그대로).
+  ddbMock.on(UpdateCommand, { TableName: TABLES.USER_COURSE }).resolves({});
 
   s3Mock
     .on(GetObjectCommand)
@@ -45,6 +52,12 @@ beforeEach(() => {
 });
 
 const HERE = { lat: '37.5407', lon: '127.0793' };
+
+/** USER_COURSE에 보낸 최근 기록의 키 */
+const recentWrites = () =>
+  ddbMock
+    .commandCalls(UpdateCommand, { TableName: TABLES.USER_COURSE })
+    .map((call) => call.args[0].input.Key);
 
 describe('GET /courses/home', () => {
   const route = 'GET /courses/home';
@@ -85,12 +98,14 @@ describe('GET /courses/{courseId}', () => {
     expect(
       await invoke(handler, route, { pathParameters: { courseId: COURSE_ID } }),
     ).toMatchSnapshot();
+    expect(recentWrites()).toEqual([{ user_id: 'test-user-sub', sort_key: `RECENT#${COURSE_ID}` }]);
   });
 
   test('404 없는 코스', async () => {
     expect(
       await invoke(handler, route, { pathParameters: { courseId: 'no_such_course' } }),
     ).toMatchSnapshot();
+    expect(recentWrites()).toEqual([]);
   });
 });
 
@@ -101,12 +116,14 @@ describe('GET /courses/{courseId}/coordinates', () => {
     expect(
       await invoke(handler, route, { pathParameters: { courseId: COURSE_ID } }),
     ).toMatchSnapshot();
+    expect(recentWrites()).toEqual([{ user_id: 'test-user-sub', sort_key: `RECENT#${COURSE_ID}` }]);
   });
 
   test('404 GPX 없음', async () => {
     expect(
       await invoke(handler, route, { pathParameters: { courseId: 'no_such_course' } }),
     ).toMatchSnapshot();
+    expect(recentWrites()).toEqual([]);
   });
 });
 
