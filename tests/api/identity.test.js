@@ -314,7 +314,10 @@ describe('DELETE /user/withdraw', () => {
   const route = 'DELETE /user/withdraw';
 
   test('200 정상', async () => {
-    ddbMock.on(UpdateCommand, userKey('USER_INFO_ITEM')).resolves({});
+    // #49: 비활성화는 ReturnValues ALL_NEW라 실제 DynamoDB는 갱신된 행을 돌려준다.
+    ddbMock.on(UpdateCommand, userKey('USER_INFO_ITEM')).resolves({
+      Attributes: { ...userInfoItem(USER_ID), is_active: false, deleted_at: '2026-12-01T03:00:00.000Z' },
+    });
     ddbMock
       .on(QueryCommand, { TableName: TABLES.AUTH_DATA })
       .resolves({ Items: [{ user_id: USER_ID, sort_key: 'TOKEN#test-token-1' }] });

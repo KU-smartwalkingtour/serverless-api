@@ -130,8 +130,9 @@ describe('GET /user/courses/recent-courses', () => {
 describe('PUT /user/courses/recent-courses/{courseId}', () => {
   const route = 'PUT /user/courses/recent-courses/{courseId}';
 
+  // #49: 최근 기록은 조건부 UpdateItem(ReturnValues ALL_OLD) 한 번으로 쓴다. 이전 행이 없으면 Attributes가 없다.
   test('201 정상: 새로 추가', async () => {
-    ddbMock.on(PutCommand, { TableName: TABLES.USER_COURSE }).resolves({});
+    ddbMock.on(UpdateCommand, userCourseKey(`RECENT#${COURSE_ID}`)).resolves({});
     expect(
       await invoke(handler, route, { pathParameters: { courseId: COURSE_ID } }),
     ).toMatchSnapshot();
@@ -139,10 +140,8 @@ describe('PUT /user/courses/recent-courses/{courseId}', () => {
 
   test('200 정상: 이미 있으면 updated_at 갱신', async () => {
     const [existing] = recentLinks(USER_ID);
-    ddbMock.on(GetCommand, userCourseKey(`RECENT#${COURSE_ID}`)).resolves({ Item: existing });
-    ddbMock
-      .on(UpdateCommand, userCourseKey(`RECENT#${COURSE_ID}`))
-      .resolves({ Attributes: { ...existing, updated_at: '2026-12-01T03:00:00.000Z' } });
+    // ALL_OLD는 갱신 전 행을 돌려준다. 응답의 viewed_at은 이 이전 행에서, updated_at은 이번 시각에서 온다.
+    ddbMock.on(UpdateCommand, userCourseKey(`RECENT#${COURSE_ID}`)).resolves({ Attributes: existing });
     expect(
       await invoke(handler, route, { pathParameters: { courseId: COURSE_ID } }),
     ).toMatchSnapshot();

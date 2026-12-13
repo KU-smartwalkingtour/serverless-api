@@ -5,7 +5,9 @@
  *   getCounts({ userId }) → { saved_courses_count, recent_courses_count }
  *   save({ userId, courseId, savedAt })       → { created }  재요청해도 같은 상태(최초 savedAt 유지)
  *   remove({ userId, courseId })              → { removed }  재요청해도 같은 상태(없는 항목도 오류 없음)
- *   recordRecent({ userId, courseId, viewedAt }) → { created } 사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영
+ *   recordRecent({ userId, courseId, viewedAt }) → { created, viewed_at, updated_at }
+ *                                                사용자·코스별 RECENT 하나. 최초 viewedAt 유지, 최신 updatedAt만 반영.
+ *                                                viewed_at·updated_at은 호출 직후 저장된 행의 값이다(#49)
  *   removeRecent({ userId, courseId })        → { removed }  remove와 같은 규칙으로 RECENT만 지운다
  *   created/removed는 조건부 쓰기의 실제 결과다. 같은 요청이 동시에 와도 하나만 true다.
  *   listSaved({ userId, limit?, cursor? })    → { items: [{ course_id, saved_at }], nextCursor? }
@@ -153,10 +155,10 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         }
 
         expect(results).toEqual([
-          { created: true },
-          { created: false },
-          { created: false },
-          { created: false },
+          { created: true, viewed_at: at(0), updated_at: at(0) },
+          { created: false, viewed_at: at(0), updated_at: at(1) },
+          { created: false, viewed_at: at(0), updated_at: at(2) },
+          { created: false, viewed_at: at(0), updated_at: at(2) },
         ]);
 
         const { items } = await store.listRecent({ userId: USER });
@@ -177,7 +179,10 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         const { store } = await setup();
 
         await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(10) });
-        await store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(3) });
+        // 조건 실패로 아무것도 바꾸지 않아도 저장된 실제 시각을 돌려준다.
+        await expect(
+          store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(3) }),
+        ).resolves.toEqual({ created: false, viewed_at: at(10), updated_at: at(10) });
 
         const { items } = await store.listRecent({ userId: USER });
         expect(items).toEqual([{ course_id: 'c1', viewed_at: at(10), updated_at: at(10) }]);
@@ -196,6 +201,11 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
         const { items } = await store.listRecent({ userId: USER });
         expect(items).toHaveLength(1);
         expect(items[0].updated_at).toBe(at(9));
+        // 각 결과는 그 시점의 실제 행이다: viewed_at은 모두 같고 updated_at은 자기 시각 이상이다.
+        for (const [i, minute] of [4, 9, 2].entries()) {
+          expect(results[i].viewed_at).toBe(items[0].viewed_at);
+          expect(results[i].updated_at >= at(minute)).toBe(true);
+        }
         expect(items[0].viewed_at <= items[0].updated_at).toBe(true);
       });
 
@@ -256,7 +266,7 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
 
         await expect(
           store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: at(2) }),
-        ).resolves.toEqual({ created: true });
+        ).resolves.toEqual({ created: true, viewed_at: at(2), updated_at: at(2) });
         await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({
           items: [{ course_id: 'c1', viewed_at: at(2), updated_at: at(2) }],
         });
@@ -293,7 +303,7 @@ function describeUserCourseStoreContract(name, makeHarness, adapter) {
       // 09:03Z와 같은 시각이므로 09:05Z보다 이르다. 문자열 그대로 비교하면 늦은 시각으로 오인한다.
       await expect(
         store.recordRecent({ userId: USER, courseId: 'c1', viewedAt: '2026-12-01T18:03:00+09:00' }),
-      ).resolves.toEqual({ created: false });
+      ).resolves.toEqual({ created: false, viewed_at: at(5), updated_at: at(5) });
       await store.save({ userId: USER, courseId: 'c1', savedAt: '2026-12-01T18:03:00+09:00' });
 
       await expect(store.listRecent({ userId: USER })).resolves.toMatchObject({

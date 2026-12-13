@@ -5,16 +5,23 @@
  * 지원하는 문법만 해석하고, 모르는 식은 예외로 실패시켜 검사가 조용히 통과하지 않게 한다.
  *
  * - 조건식: attribute_exists(a), attribute_not_exists(a), begins_with(a, :v), a = :v, a < :v, a > :v,
- *           AND / OR (괄호 없음, AND가 OR보다 먼저 묶인다)
- * - 갱신식: SET a = :v, b = if_not_exists(b, :v)
- * - Put, Delete, Update(ReturnValues NONE|ALL_OLD|ALL_NEW), Query(기본 키·GSI, Limit, Select COUNT,
- *   ExclusiveStartKey, ScanIndexForward)
+ *           a <= :v, a >= :v, AND / OR (괄호 없음, AND가 OR보다 먼저 묶인다)
+ *           크기 비교는 DynamoDB처럼 타입이 다르면 거짓이다(#49).
+ * - 갱신식: SET a = :v, b = if_not_exists(b, :v), c = if_not_exists(c, :z) + :v (#49: 숫자만 더한다)
+ * - Get(ConsistentRead 포함, #49), Put, Delete, Update(ReturnValues NONE|ALL_OLD|ALL_NEW|UPDATED_NEW),
+ *   Query(기본 키·GSI, Limit, Select COUNT, ExclusiveStartKey, ScanIndexForward)
  * - 명령마다 원자적으로 적용한다(DynamoDB의 항목 단위 원자성). 동시 요청은 Promise.all로 겹쳐 보낸다.
  * - GSI는 정렬 키 속성이 있는 항목만 담는다(희소 인덱스). lagIndexes면 settleIndexes() 전까지 이전 상태를 읽는다.
  * - pageSize는 1MB 페이지 한도를 흉내 낸다. 그 수만큼 평가하면 LastEvaluatedKey를 준다.
  */
 const { ConditionalCheckFailedException } = require('@aws-sdk/client-dynamodb');
-const { DeleteCommand, PutCommand, QueryCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
+const {
+  DeleteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
 const clone = (value) => (value === undefined ? undefined : structuredClone(value));
@@ -44,21 +51,21 @@ function evaluateTerm(term, item, values) {
     const actual = item?.[match[1]];
     return typeof actual === 'string' && actual.startsWith(value(match[2]));
   }
-  if ((match = term.match(/^(\w+)\s*(=|<|>)\s*(:\w+)$/))) {
+  if ((match = term.match(/^(\w+)\s*(<=|>=|=|<|>)\s*(:\w+)$/))) {
     const actual = item?.[match[1]];
     if (actual === undefined) return false;
     const expected = value(match[3]);
-    return match[2] === '='
-      ? actual === expected
-      : match[2] === '<'
-        ? actual < expected
-        : actual > expected;
+    if (match[2] === '=') return actual === expected;
+    if (actual === null || typeof actual !== typeof expected) return false;
+    if (match[2] === '<') return actual < expected;
+    if (match[2] === '>') return actual > expected;
+    return match[2] === '<=' ? actual <= expected : actual >= expected;
   }
   throw new Error(`가짜 테이블이 해석하지 못하는 식: ${term}`);
 }
 
 function applyUpdate(expression, item, values) {
-  const match = expression.match(/^SET\s+(.+)$/);
+  const match = expression.match(/^SET\s+(.+)$/i);
   if (!match) throw new Error(`가짜 테이블이 해석하지 못하는 갱신식: ${expression}`);
   const next = { ...item };
   for (const assignment of match[1].split(/,\s*(?![^()]*\))/)) {
@@ -69,6 +76,19 @@ function applyUpdate(expression, item, values) {
       (parts = assignment.trim().match(/^(\w+)\s*=\s*if_not_exists\((\w+),\s*(:\w+)\)$/))
     ) {
       next[parts[1]] = item[parts[2]] !== undefined ? item[parts[2]] : values[parts[3]];
+    } else if (
+      (parts = assignment
+        .trim()
+        .match(/^(\w+)\s*=\s*if_not_exists\((\w+),\s*(:\w+)\)\s*\+\s*(:\w+)$/))
+    ) {
+      const base = item[parts[2]] !== undefined ? item[parts[2]] : values[parts[3]];
+      const addend = values[parts[4]];
+      if (typeof base !== 'number' || typeof addend !== 'number') {
+        throw Object.assign(new Error('An operand in the update expression has an incorrect data type'), {
+          name: 'ValidationException',
+        });
+      }
+      next[parts[1]] = base + addend;
     } else {
       throw new Error(`가짜 테이블이 해석하지 못하는 갱신식: ${assignment}`);
     }
@@ -111,6 +131,13 @@ function createFakeTable({
 
   mock.onAnyCommand().rejects(new Error('가짜 테이블이 지원하지 않는 명령'));
 
+  mock.on(GetCommand).callsFake(async (input) => {
+    checkTable(input);
+    await Promise.resolve();
+    const item = items.get(keyOf(input.Key));
+    return item ? { Item: clone(item) } : {};
+  });
+
   mock.on(PutCommand).callsFake(async (input) => {
     checkTable(input);
     await Promise.resolve();
@@ -149,6 +176,10 @@ function createFakeTable({
     commit();
     if (input.ReturnValues === 'ALL_OLD') return old ? { Attributes: clone(old) } : {};
     if (input.ReturnValues === 'ALL_NEW') return { Attributes: clone(next) };
+    if (input.ReturnValues === 'UPDATED_NEW') {
+      const changed = Object.keys(next).filter((name) => next[name] !== old?.[name]);
+      return { Attributes: Object.fromEntries(changed.map((name) => [name, clone(next[name])])) };
+    }
     if (input.ReturnValues && input.ReturnValues !== 'NONE') {
       throw new Error(`가짜 테이블이 지원하지 않는 ReturnValues: ${input.ReturnValues}`);
     }

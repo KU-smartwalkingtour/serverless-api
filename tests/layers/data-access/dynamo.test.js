@@ -14,7 +14,6 @@ const { DynamoUserCourseStore } = require('data-access/adapters/dynamo/DynamoUse
 const { DynamoUserProfileStore } = require('data-access/adapters/dynamo/DynamoUserProfileStore');
 const { DynamoWalkLog } = require('data-access/adapters/dynamo/DynamoWalkLog');
 const { InMemoryCourseStore } = require('data-access/adapters/memory/InMemoryCourseStore');
-const { getStats, getProfile } = require('../../../src/services/userService');
 const { courseList } = require('../../fixtures/api');
 
 const mock = mockClient(DynamoDBDocumentClient);
@@ -165,7 +164,17 @@ test.each([
   const profile = await profiles.get(userId);
   expect(inputs(GetCommand)).toEqual([{ TableName: 'users-test', Key }]);
   const courseCounts = await counts.getCounts({ userId });
-  expect({ ...profile, ...courseCounts }).toEqual(await getProfile(userId));
+  // #49에서 기존 userService.getProfile을 지웠으므로 그 응답 규칙(기본값 ko·km·false)을 기대값으로 적는다.
+  expect({ ...profile, ...courseCounts }).toEqual({
+    email: 'a@example.com',
+    nickname: '산책',
+    language: settings.language || 'ko',
+    distance_unit: settings.distance_unit || 'km',
+    is_dark_mode_enabled: settings.is_dark_mode_enabled || false,
+    allow_location_storage: settings.allow_location_storage || false,
+    saved_courses_count: 3,
+    recent_courses_count: 7,
+  });
 });
 
 test.each([
@@ -177,7 +186,12 @@ test.each([
   expect(inputs(GetCommand)).toEqual([
     { TableName: 'users-test', Key: { user_id: userId, sort_key: 'USER_ACTIVITY_ITEM' } },
   ]);
-  expect(stats).toEqual(await getStats(userId));
+  // #49에서 지운 기존 userService.getStats와 같은 응답이다.
+  expect(stats).toEqual({
+    user_id: userId,
+    total_walk_distance_km: Item?.total_walk_distance_km ?? 0,
+    updated_at: Item?.updated_at ?? null,
+  });
 });
 
 test('SafetyCache는 같은 키로 읽고 쓰며 만료 다음 날을 TTL 초 단위로 저장한다', async () => {

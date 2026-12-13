@@ -57,11 +57,11 @@ class InMemoryUserCourseStore {
     const existing = this.recent.get(key);
     if (!existing) {
       this.recent.set(key, { userId, courseId, viewedAt, updatedAt: viewedAt });
-      return { created: true };
+      return { created: true, viewed_at: viewedAt, updated_at: viewedAt };
     }
     // 뒤늦게 도착한 과거 시각은 무시한다(순서 역전 방지).
     if (viewedAt > existing.updatedAt) existing.updatedAt = viewedAt;
-    return { created: false };
+    return { created: false, viewed_at: existing.viewedAt, updated_at: existing.updatedAt };
   }
 
   async removeRecent({ userId, courseId }) {

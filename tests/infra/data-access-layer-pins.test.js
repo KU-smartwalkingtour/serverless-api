@@ -106,17 +106,23 @@ describe('keep 기본값: 이미 연결된 함수는 이전 버전을 유지한�
 });
 
 describe('저장소의 고정표 (layers/data-access/pins.json)', () => {
-  test('Auth·Courses·User만 첫 연결을 위해 명시 published이고, 기존 6개는 기본값 keep이다', () => {
+  // #49: GET /user/stats의 누적값 무결성 검사(DynamoWalkLog.getStats)를 쓰려면 UserActivityFunction도 승격한다.
+  const PROMOTED = ['UserActivityFunction'];
+  const KEPT = ATTACHED.filter((name) => !PROMOTED.includes(name));
+
+  test('Auth·Courses·User는 첫 연결, UserActivity는 #49 승격으로 명시 published이고, 나머지 5개는 기본값 keep이다', () => {
     const { stages } = JSON.parse(fs.readFileSync(PINS_FILE, 'utf8'));
-    const firstAttach = Object.fromEntries(NEWLY_ATTACHED.map((n) => [n, 'published']));
-    expect(stages).toEqual({ dev: firstAttach, production: firstAttach });
+    const published = Object.fromEntries(
+      [...NEWLY_ATTACHED, ...PROMOTED].map((n) => [n, 'published']),
+    );
+    expect(stages).toEqual({ dev: published, production: published });
   });
 
-  test.each(['dev', 'production'])('%s에 배포하면 기존 6개는 이전 버전 유지, 3개는 발행본 연결', async (stage) => {
+  test.each(['dev', 'production'])('%s에 배포하면 나머지 5개는 이전 버전 유지, 4개는 발행본 연결', async (stage) => {
     const config = await loadSstConfig({ stage });
     const result = deploy(config, currentState());
-    for (const name of ATTACHED) expect(result[name]).toEqual([OLD]);
-    for (const name of NEWLY_ATTACHED) expect(result[name]).toEqual([PUBLISHED]);
+    for (const name of KEPT) expect(result[name]).toEqual([OLD]);
+    for (const name of [...NEWLY_ATTACHED, ...PROMOTED]) expect(result[name]).toEqual([PUBLISHED]);
   });
 
   test('고정표는 Layer 아카이브 밖에 있어 고정만 바꿔도 새 Layer 버전을 발행하지 않는다', async () => {

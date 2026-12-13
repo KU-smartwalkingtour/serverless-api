@@ -1,4 +1,4 @@
-/** PORT_CONTRACTS.md 1·2절 · #115. 함수별로 조립하는 메서드만 검증할 수도 있다. */
+/** PORT_CONTRACTS.md 1·2절 · #115 · #49. 함수별로 조립하는 메서드만 검증할 수도 있다. */
 const PORTS = Object.freeze({
   CourseStore: require('./CourseStore').METHODS,
   GpxStore: require('./GpxStore').METHODS,
@@ -6,6 +6,9 @@ const PORTS = Object.freeze({
   UserProfileStore: require('./UserProfileStore').METHODS,
   WalkLog: require('./WalkLog').METHODS,
   SafetyCache: require('./SafetyCache').METHODS,
+  UserLocationStore: require('./UserLocationStore').METHODS,
+  AuthTokenStore: require('./AuthTokenStore').METHODS,
+  PasswordCredentialStore: require('./PasswordCredentialStore').METHODS,
 });
 
 function assertImplements(portName, impl, methods = PORTS[portName]) {
