@@ -75,9 +75,9 @@ function countBy(values) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** fetch 한 번과 걸린 시간(ms). 본문은 JSON이면 해석한다. */
-async function timedRequest(api, method, path, { token, body } = {}) {
-  const headers = { accept: 'application/json' };
+/** fetch 한 번과 걸린 시간(ms). 본문은 JSON이면 해석한다. headers는 더 보낼 헤더다(#65: Idempotency-Key). */
+async function timedRequest(api, method, path, { token, body, headers: extra = {} } = {}) {
+  const headers = { accept: 'application/json', ...extra };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const started = performance.now();

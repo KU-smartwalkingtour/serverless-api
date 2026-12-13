@@ -194,3 +194,85 @@ describe('외부 정보 응답 시간 측정', () => {
     });
   });
 });
+
+describe('QR2.1 dev 실측: 같은 키 동시 요청 (#65)', () => {
+  const { measureRound, summarizeRounds } = require('../../scripts/measure/walk-idempotency');
+
+  /** 걷기 API 흉내. idempotent=false면 같은 키도 매번 더한다(결함 있는 서버). */
+  const fakeWalkServer = ({ idempotent }) => {
+    let total = 1;
+    const seen = new Map();
+    const requests = [];
+    global.fetch = jest.fn(async (url, { method, headers, body }) => {
+      requests.push({ method, path: new URL(url).pathname, headers });
+      if (method === 'GET') return jsonResponse(200, { total_walk_distance_km: total });
+      const key = headers['idempotency-key'];
+      const { distance_km } = JSON.parse(body);
+      if (idempotent && seen.has(key)) {
+        if (seen.get(key).distance !== distance_km) return jsonResponse(409, { error: {} });
+        return jsonResponse(200, seen.get(key).response);
+      }
+      total += distance_km;
+      const response = { message: '걷기 거리가 성공적으로 기록되었습니다.', new_total: total };
+      seen.set(key, { distance: distance_km, response });
+      return jsonResponse(200, response);
+    });
+    return requests;
+  };
+  const round = () =>
+    measureRound({ api: DEV_API, token: 't', concurrency: 10, distance: 0.01, key: 'k-1' });
+
+  test('멱등한 서버: 증가 1회, 10개 응답 같음, 다른 거리는 409', async () => {
+    const requests = fakeWalkServer({ idempotent: true });
+    const r = await round();
+    expect(r).toMatchObject({
+      statuses: Array(10).fill(200),
+      sameBody: true,
+      conflictStatus: 409,
+      increments: 1,
+      exactOnce: true,
+    });
+    const posts = requests.filter((q) => q.method === 'POST');
+    expect(posts).toHaveLength(11);
+    for (const q of posts) expect(q.headers).toMatchObject({ 'idempotency-key': 'k-1' });
+    expect(posts[0].headers.authorization).toBe('Bearer t');
+  });
+
+  test('결함 있는 서버는 잡아낸다: 동시 10회와 다른 거리 1회(2배)가 모두 더해져 12배', async () => {
+    fakeWalkServer({ idempotent: false });
+    const r = await round();
+    expect(r).toMatchObject({ increments: 12, exactOnce: false, sameBody: false });
+  });
+
+  test('회차 요약', () => {
+    const rounds = [
+      {
+        statuses: [200, 200],
+        sameBody: true,
+        conflictStatus: 409,
+        increments: 1,
+        exactOnce: true,
+        ms: [100, 300],
+      },
+      {
+        statuses: [200, 500],
+        sameBody: false,
+        conflictStatus: 409,
+        increments: 2,
+        exactOnce: false,
+        ms: [200],
+      },
+    ];
+    expect(summarizeRounds('dev-me', { rounds: 2 }, rounds)).toMatchObject({
+      measure: 'walk-idempotency',
+      stage: 'dev-me',
+      rounds: 2,
+      exactOnceRounds: 1,
+      increments: { 1: 1, 2: 1 },
+      sameBodyRounds: 1,
+      http: { 200: 3, 500: 1 },
+      conflictHttp: { 409: 2 },
+      ms: { n: 3, min: 100, p50: 200, p95: 300, max: 300 },
+    });
+  });
+});
