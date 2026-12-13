@@ -27,6 +27,7 @@ function expectResourceBindings({ functions, outputs }, prefix, bucket) {
   expect(outputs).toEqual({
     api: 'https://api.example.com',
     gpxBucket: bucket,
+    dataAccessLayerVersion: 'version:DataAccessLayer',
     tables: {
       user: `${prefix}USER_TABLE`,
       authData: `${prefix}AUTH_DATA_TABLE`,
