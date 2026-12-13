@@ -209,6 +209,23 @@ exports[`POST /user/stats/walk 200 정상 1`] = `
     "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
     "Access-Control-Allow-Origin": "*",
     "Content-Type": "application/json",
+    "X-Idempotency-Warning": "Idempotency-Key header is missing; a retried request may be counted twice",
+  },
+  "statusCode": 200,
+}
+`;
+
+exports[`POST /user/stats/walk 200 정상: Idempotency-Key 있음(경고 헤더 없음) 1`] = `
+{
+  "body": {
+    "message": "걷기 거리가 성공적으로 기록되었습니다.",
+    "new_total": 15.7,
+  },
+  "headers": {
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "application/json",
   },
   "statusCode": 200,
 }

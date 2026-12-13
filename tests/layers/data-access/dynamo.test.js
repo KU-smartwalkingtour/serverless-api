@@ -21,7 +21,11 @@ const client = DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'ap-nort
 const courses = new DynamoCourseStore({ client, tableName: 'courses-test' });
 const counts = new DynamoUserCourseStore({ client, tableName: 'counts-test' });
 const profiles = new DynamoUserProfileStore({ client, tableName: 'users-test' });
-const walks = new DynamoWalkLog({ client, tableName: 'users-test' });
+const walks = new DynamoWalkLog({
+  client,
+  tableName: 'user-course-test',
+  legacyTableName: 'users-test',
+});
 const userId = 'user-a';
 const inputs = (command) => mock.commandCalls(command).map((call) => call.args[0].input);
 
@@ -180,18 +184,49 @@ test.each([
 test.each([
   undefined,
   { user_id: userId, total_walk_distance_km: 12.5, updated_at: '2026-12-01T09:00:00Z' },
-])('활동 항목 유무에 따라 기존 getStats와 같은 거리와 시각을 준다 (%j)', async (Item) => {
-  mock.on(GetCommand).resolves({ Item });
-  const stats = await walks.getStats(userId);
-  expect(inputs(GetCommand)).toEqual([
-    { TableName: 'users-test', Key: { user_id: userId, sort_key: 'USER_ACTIVITY_ITEM' } },
-  ]);
-  // #49에서 지운 기존 userService.getStats와 같은 응답이다.
-  expect(stats).toEqual({
-    user_id: userId,
-    total_walk_distance_km: Item?.total_walk_distance_km ?? 0,
-    updated_at: Item?.updated_at ?? null,
+])(
+  'STATS가 없으면 옛 활동 항목 유무에 따라 기존 getStats와 같은 거리와 시각을 준다 (%j)',
+  async (Item) => {
+    mock.on(GetCommand, { TableName: 'user-course-test' }).resolves({});
+    mock.on(GetCommand, { TableName: 'users-test' }).resolves({ Item });
+    const stats = await walks.getStats(userId);
+    expect(inputs(GetCommand)).toEqual([
+      {
+        TableName: 'user-course-test',
+        Key: { user_id: userId, sort_key: 'STATS' },
+        ConsistentRead: true,
+      },
+      {
+        TableName: 'users-test',
+        Key: { user_id: userId, sort_key: 'USER_ACTIVITY_ITEM' },
+        ConsistentRead: true,
+      },
+    ]);
+    // #49에서 지운 기존 userService.getStats와 같은 응답이다.
+    expect(stats).toEqual({
+      user_id: userId,
+      total_walk_distance_km: Item?.total_walk_distance_km ?? 0,
+      updated_at: Item?.updated_at ?? null,
+    });
+  },
+);
+
+test('#57 STATS가 있으면 그 누적값과 마지막 걷기 시각을 주고 옛 활동 항목은 읽지 않는다', async () => {
+  mock.on(GetCommand, { TableName: 'user-course-test' }).resolves({
+    Item: {
+      user_id: userId,
+      sort_key: 'STATS',
+      total_walk_distance_km: 20,
+      last_walked_at: '2026-12-02T09:00:00Z',
+      version: 3,
+    },
   });
+  await expect(walks.getStats(userId)).resolves.toEqual({
+    user_id: userId,
+    total_walk_distance_km: 20,
+    updated_at: '2026-12-02T09:00:00Z',
+  });
+  expect(inputs(GetCommand).map((input) => input.TableName)).toEqual(['user-course-test']);
 });
 
 test('SafetyCache는 같은 키로 읽고 쓰며 만료 다음 날을 TTL 초 단위로 저장한다', async () => {

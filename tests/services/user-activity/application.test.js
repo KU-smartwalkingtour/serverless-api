@@ -227,15 +227,16 @@ describe('걷기 기록과 위치', () => {
     };
   };
 
-  test('걷기 거리를 누적하고 통계는 같은 활동 행에서 읽는다', async () => {
+  test('키 없이 보낸 걷기는 서버 키로 매번 한 번씩 누적하고 idempotent:false를 돌려준다(과도기)', async () => {
     const { walkLog } = activityStores();
-    const logWalk = makeLogWalk({ walkLog, now: clock(1, 2) });
+    const ids = ['server:1', 'server:2'];
+    const logWalk = makeLogWalk({ walkLog, now: clock(1, 2), newRequestId: () => ids.shift() });
     await expect(logWalk({ userId: USER, distanceKm: 3.2 })).resolves.toEqual({
-      message: '걷기 거리가 성공적으로 기록되었습니다.',
-      new_total: 3.2,
+      body: { message: '걷기 거리가 성공적으로 기록되었습니다.', new_total: 3.2 },
+      idempotent: false,
     });
     await expect(logWalk({ userId: USER, distanceKm: 1.3 })).resolves.toMatchObject({
-      new_total: 4.5,
+      body: { new_total: 4.5 },
     });
     await expect(makeGetStats({ walkLog })(USER)).resolves.toEqual({
       user_id: USER,
@@ -244,7 +245,25 @@ describe('걷기 기록과 위치', () => {
     });
   });
 
-  test('위치만 저장한 사용자는 0 km이고 이후 걷기 기록은 0에서 시작한다', async () => {
+  test('같은 키로 다시 보내면 한 번만 누적하고 처음 응답을 돌려준다(D10)', async () => {
+    const { walkLog } = activityStores();
+    const logWalk = makeLogWalk({ walkLog, now: clock(1, 2, 3) });
+    const first = await logWalk({ userId: USER, distanceKm: 2, requestId: 'k' });
+    expect(first).toEqual({
+      body: { message: '걷기 거리가 성공적으로 기록되었습니다.', new_total: 2 },
+      idempotent: true,
+    });
+    await expect(logWalk({ userId: USER, distanceKm: 2, requestId: 'k' })).resolves.toEqual(first);
+    await expect(logWalk({ userId: USER, distanceKm: 9, requestId: 'k' })).rejects.toMatchObject({
+      name: 'ConflictError',
+    });
+    await expect(makeGetStats({ walkLog })(USER)).resolves.toMatchObject({
+      total_walk_distance_km: 2,
+      updated_at: at(1),
+    });
+  });
+
+  test('위치만 저장한 사용자는 0 km이고 이후 걷기 기록은 0에서 시작하며 위치 행을 건드리지 않는다', async () => {
     const { walkLog, userLocationStore, activities } = activityStores();
     await expect(
       makeUpdateCoordinates({ userLocationStore, now: clock(1) })({
@@ -258,8 +277,11 @@ describe('걷기 기록과 위치', () => {
       total_walk_distance_km: 0,
       updated_at: at(1),
     });
-    await makeLogWalk({ walkLog, now: clock(2) })({ userId: USER, distanceKm: 2 });
-    expect(activities.get(USER)).toMatchObject({ latitude: 37.5, total_walk_distance_km: 2 });
+    await expect(
+      makeLogWalk({ walkLog, now: clock(2) })({ userId: USER, distanceKm: 2, requestId: 'k' }),
+    ).resolves.toMatchObject({ body: { new_total: 2 } });
+    expect(activities.get(USER)).toMatchObject({ latitude: 37.5, updated_at: at(1) });
+    expect(activities.get(USER)).not.toHaveProperty('total_walk_distance_km');
   });
 
   test.each([-1, 'abc', null])(

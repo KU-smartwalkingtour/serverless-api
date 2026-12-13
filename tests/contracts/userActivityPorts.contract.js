@@ -1,18 +1,19 @@
 /**
  * #49에서 추가한 포트의 공통 계약 (PORT_CONTRACTS.md 1절). 메모리와 DynamoDB 구현에 같은 검사를 적용한다.
  *
- *   WalkLog.record({ userId, km, at }) → { new_total }   #49 임시 메서드(#57에서 recordOnce로 교체)
- *   WalkLog.getStats(userId)            → { user_id, total_walk_distance_km, updated_at }
- *     누적값 속성이 없으면(위치만 저장 포함) 0, 음수·숫자가 아닌 값·명시적 null은 조회·쓰기 모두
- *     DataIntegrityError(덮어쓰지 않음). km는 유한한 양수만 받는다
+ *   WalkLog.recordOnce / getStats (#57): STATS(USER_COURSE)가 없으면 옛 활동 행(USER_TABLE)의 누적값을 읽고,
+ *     첫 기록은 그 값에서 이어 더한다. 옛 행에는 쓰지 않는다. 누적값 속성이 없으면(위치만 저장 포함) 0,
+ *     음수·숫자가 아닌 값·명시적 null은 조회·쓰기 모두 DataIntegrityError(덮어쓰지 않음).
+ *     km는 0 초과 100 이하만 받는다. 멱등 규칙 자체는 walkLog.contract.js가 검사한다
  *   UserLocationStore.updateCoordinates({ userId, latitude, longitude, at }) → void
  *     활동 행에 위치와 갱신 시각만 쓰고 누적 거리는 유지한다
  *   AuthTokenStore.revokeAll({ userId, at }) → { revoked }  미폐기 TOKEN# 행만 폐기한다
  *   PasswordCredentialStore.getHash(userId) → string|null, updateHash({ userId, passwordHash, at })
  *
  * 하네스: makeHarness() → { walkLog, userLocationStore, authTokenStore, passwordCredentialStore,
- *   seed: { activity(row), token(row), password(row) }, inspect: { activity(userId), tokens(userId) }, cleanup? }
- * seed·inspect는 실제 저장 형식(USER_TABLE·AUTH_DATA 행)으로 읽고 쓴다.
+ *   seed: { activity(row), stats(row), token(row), password(row) },
+ *   inspect: { activity(userId), stats(userId), tokens(userId) }, cleanup? }
+ * seed·inspect는 실제 저장 형식(USER_TABLE·USER_COURSE·AUTH_DATA 행)으로 읽고 쓴다.
  */
 const { useHarness } = require('./support/contract');
 
@@ -26,15 +27,19 @@ function describeUserActivityPortsContract(name, makeHarness) {
   describe(`#49 추가 포트 계약: ${name}`, () => {
     const setup = useHarness(makeHarness);
 
-    describe('WalkLog.record / getStats', () => {
-      test('기록이 없으면 0에서 시작해 누적하고, 같은 요청도 매번 더한다(임시 동작)', async () => {
+    describe('WalkLog: 옛 활동 행과 STATS (#57)', () => {
+      const walk = (requestId, km, walkedAt, userId = USER) => ({
+        userId,
+        requestId,
+        km,
+        walkedAt,
+      });
+
+      test('기록이 없으면 0에서 시작해 누적하고, 같은 요청은 한 번만 더한다', async () => {
         const { walkLog } = await setup();
-        await expect(walkLog.record({ userId: USER, km: 1.5, at: T1 })).resolves.toEqual({
-          new_total: 1.5,
-        });
-        await expect(walkLog.record({ userId: USER, km: 1.5, at: T2 })).resolves.toEqual({
-          new_total: 3,
-        });
+        await expect(walkLog.recordOnce(walk('r1', 1.5, T1))).resolves.toEqual({ new_total: 1.5 });
+        await expect(walkLog.recordOnce(walk('r1', 1.5, T2))).resolves.toEqual({ new_total: 1.5 });
+        await expect(walkLog.recordOnce(walk('r2', 1.5, T2))).resolves.toEqual({ new_total: 3 });
         await expect(walkLog.getStats(USER)).resolves.toEqual({
           user_id: USER,
           total_walk_distance_km: 3,
@@ -44,6 +49,46 @@ function describeUserActivityPortsContract(name, makeHarness) {
           user_id: OTHER,
           total_walk_distance_km: 0,
           updated_at: null,
+        });
+      });
+
+      test('STATS가 없으면 옛 활동 행의 누적값과 갱신 시각을 보여 주고, 첫 기록은 그 값에서 이어 더한다', async () => {
+        const { walkLog, seed, inspect } = await setup();
+        await seed.activity({ user_id: USER, total_walk_distance_km: 12.5, updated_at: T1 });
+        await expect(walkLog.getStats(USER)).resolves.toEqual({
+          user_id: USER,
+          total_walk_distance_km: 12.5,
+          updated_at: T1,
+        });
+
+        await expect(walkLog.recordOnce(walk('r1', 2, T2))).resolves.toEqual({ new_total: 14.5 });
+        await expect(walkLog.getStats(USER)).resolves.toEqual({
+          user_id: USER,
+          total_walk_distance_km: 14.5,
+          updated_at: T2,
+        });
+        // 옛 행은 읽기만 한다. 이후 기록은 STATS에만 쌓인다.
+        expect(await inspect.activity(USER)).toMatchObject({
+          total_walk_distance_km: 12.5,
+          updated_at: T1,
+        });
+        expect(await inspect.stats(USER)).toMatchObject({ total_walk_distance_km: 14.5 });
+      });
+
+      test('STATS가 생긴 뒤에는 옛 활동 행이 바뀌어도(위치 저장) 누적값·갱신 시각에 영향이 없다', async () => {
+        const { walkLog, userLocationStore, seed } = await setup();
+        await seed.activity({ user_id: USER, total_walk_distance_km: 5, updated_at: T1 });
+        await walkLog.recordOnce(walk('r1', 1, T1));
+        await userLocationStore.updateCoordinates({
+          userId: USER,
+          latitude: 37.5,
+          longitude: 127,
+          at: T2,
+        });
+        await expect(walkLog.getStats(USER)).resolves.toEqual({
+          user_id: USER,
+          total_walk_distance_km: 6,
+          updated_at: T1,
         });
       });
 
@@ -60,62 +105,70 @@ function describeUserActivityPortsContract(name, makeHarness) {
           total_walk_distance_km: 0,
           updated_at: T1,
         });
-        await walkLog.record({ userId: USER, km: 2, at: T2 });
+        await expect(walkLog.recordOnce(walk('r1', 2, T2))).resolves.toEqual({ new_total: 2 });
         expect(await inspect.activity(USER)).toMatchObject({
           latitude: 37.5,
           longitude: 127,
-          total_walk_distance_km: 2,
-          updated_at: T2,
+          updated_at: T1,
         });
       });
 
       test.each([-1, 'abc', '12.5', null])(
-        '손상된 누적값(%j): getStats와 record 모두 DataIntegrityError이고 저장값을 바꾸지 않는다',
+        '손상된 옛 누적값(%j): getStats와 recordOnce 모두 DataIntegrityError이고 아무것도 쓰지 않는다',
         async (corrupted) => {
           const { walkLog, seed, inspect } = await setup();
           const row = { user_id: USER, total_walk_distance_km: corrupted, updated_at: T1 };
           await seed.activity(row);
 
           await expect(walkLog.getStats(USER)).rejects.toMatchObject(INTEGRITY);
-          await expect(walkLog.record({ userId: USER, km: 1, at: T2 })).rejects.toMatchObject(
-            INTEGRITY,
-          );
+          await expect(walkLog.recordOnce(walk('r1', 1, T2))).rejects.toMatchObject(INTEGRITY);
           expect(await inspect.activity(USER)).toMatchObject({
             total_walk_distance_km: corrupted,
             updated_at: T1,
           });
+          expect(await inspect.stats(USER)).toBeUndefined();
         },
       );
+
+      test('#69처럼 version 없이 옮긴 STATS도 읽고 이어 더하며, 동시에 와도 한 번씩만 더한다', async () => {
+        const { walkLog, seed, inspect } = await setup();
+        await seed.stats({ user_id: USER, sort_key: 'STATS', total_walk_distance_km: 8 });
+        await expect(walkLog.getStats(USER)).resolves.toEqual({
+          user_id: USER,
+          total_walk_distance_km: 8,
+          updated_at: null,
+        });
+        const results = await Promise.all([
+          walkLog.recordOnce(walk('r1', 1, T1)),
+          walkLog.recordOnce(walk('r2', 2, T2)),
+        ]);
+        expect(results.map((r) => r.new_total).sort((a, b) => a - b)).toEqual([9, 11]);
+        expect(await inspect.stats(USER)).toMatchObject({ total_walk_distance_km: 11 });
+      });
 
       test('0은 정상 누적값이다', async () => {
         const { walkLog, seed } = await setup();
         await seed.activity({ user_id: USER, total_walk_distance_km: 0, updated_at: T1 });
         await expect(walkLog.getStats(USER)).resolves.toMatchObject({ total_walk_distance_km: 0 });
-        await expect(walkLog.record({ userId: USER, km: 0.5, at: T2 })).resolves.toEqual({
+        await expect(walkLog.recordOnce(walk('r1', 0.5, T2))).resolves.toEqual({
           new_total: 0.5,
         });
       });
 
-      test('record는 기존 logWalkSchema와 같이 유한한 양수 거리만 받고 아무것도 쓰지 않는다', async () => {
-        const { walkLog, inspect } = await setup();
-        for (const km of ['1', Number.NaN, Infinity, 0, -2.5, undefined]) {
-          await expect(walkLog.record({ userId: USER, km, at: T1 })).rejects.toMatchObject({
+      test('recordOnce는 0 초과 100 km 이하 유한한 거리만 받고 아무것도 쓰지 않는다', async () => {
+        const { walkLog, seed, inspect } = await setup();
+        await seed.activity({ user_id: USER, total_walk_distance_km: 5, updated_at: T1 });
+        for (const km of ['1', Number.NaN, Infinity, 0, -2.5, undefined, 100.01]) {
+          await expect(walkLog.recordOnce(walk('r1', km, T2))).rejects.toMatchObject({
             name: 'ValidationError',
           });
         }
-        expect(await inspect.activity(USER)).toBeUndefined();
-      });
-
-      test('음수 거리는 기존 누적값을 줄이지 않는다', async () => {
-        const { walkLog, seed, inspect } = await setup();
-        await seed.activity({ user_id: USER, total_walk_distance_km: 5, updated_at: T1 });
-        await expect(walkLog.record({ userId: USER, km: -5, at: T2 })).rejects.toMatchObject({
-          name: 'ValidationError',
-        });
+        expect(await inspect.stats(USER)).toBeUndefined();
         expect(await inspect.activity(USER)).toMatchObject({
           total_walk_distance_km: 5,
           updated_at: T1,
         });
+        await expect(walkLog.recordOnce(walk('r1', 100, T2))).resolves.toEqual({ new_total: 105 });
       });
     });
 

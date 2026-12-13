@@ -13,6 +13,7 @@ const {
   UpdateCommand,
   DeleteCommand,
   BatchGetCommand,
+  TransactWriteCommand,
 } = require('@aws-sdk/lib-dynamodb');
 
 const { handler } = require('../../services/user-activity/handler');
@@ -174,13 +175,30 @@ describe('DELETE /user/courses/recent-courses/{courseId}', () => {
 describe('POST /user/stats/walk', () => {
   const route = 'POST /user/stats/walk';
 
+  // #57: 지금 앱은 Idempotency-Key를 보내지 않는다(CON-2). 본문은 그대로이고 경고 헤더만 붙는다(P3 8절).
   test('200 정상', async () => {
     ddbMock
-      .on(UpdateCommand, { TableName: TABLES.USER })
+      .on(GetCommand, { TableName: TABLES.USER_COURSE, Key: { user_id: USER_ID, sort_key: 'STATS' } })
       .resolves({
-        Attributes: { total_walk_distance_km: 15.7, updated_at: '2026-12-01T03:00:00.000Z' },
+        Item: { user_id: USER_ID, sort_key: 'STATS', total_walk_distance_km: 12.5, version: 1 },
       });
+    ddbMock.on(TransactWriteCommand).resolves({});
     expect(await invoke(handler, route, { body: { distance_km: 3.2 } })).toMatchSnapshot();
+  });
+
+  test('200 정상: Idempotency-Key 있음(경고 헤더 없음)', async () => {
+    ddbMock
+      .on(GetCommand, { TableName: TABLES.USER_COURSE, Key: { user_id: USER_ID, sort_key: 'STATS' } })
+      .resolves({
+        Item: { user_id: USER_ID, sort_key: 'STATS', total_walk_distance_km: 12.5, version: 1 },
+      });
+    ddbMock.on(TransactWriteCommand).resolves({});
+    expect(
+      await invoke(handler, route, {
+        body: { distance_km: 3.2 },
+        headers: { 'idempotency-key': '7b0e5f6a-8f1c-4c55-9d1e-3a2b1c0d9e8f' },
+      }),
+    ).toMatchSnapshot();
   });
 
   // 현재 동작 기록: zod 4에서 ZodError.errors가 없어 validateBody가 TypeError를 던지고 500이 된다.

@@ -13,13 +13,21 @@
  * - 명령마다 원자적으로 적용한다(DynamoDB의 항목 단위 원자성). 동시 요청은 Promise.all로 겹쳐 보낸다.
  * - GSI는 정렬 키 속성이 있는 항목만 담는다(희소 인덱스). lagIndexes면 settleIndexes() 전까지 이전 상태를 읽는다.
  * - pageSize는 1MB 페이지 한도를 흉내 낸다. 그 수만큼 평가하면 LastEvaluatedKey를 준다.
+ * - #57: 클라이언트 하나에 테이블 여러 개(createFakeTables)와 TransactWriteCommand(Put·Update·Delete·
+ *   ConditionCheck)를 지원한다. 모든 조건을 같은 상태에서 평가해 하나라도 실패하면 아무것도 쓰지 않고
+ *   TransactionCanceledException(CancellationReasons: 항목마다 'ConditionalCheckFailed' 또는 'None')을 던진다.
+ *   failNextTransaction(error)는 다음 트랜잭션 한 번을 그 오류로 실패시킨다(쓰기 없음).
  */
-const { ConditionalCheckFailedException } = require('@aws-sdk/client-dynamodb');
+const {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} = require('@aws-sdk/client-dynamodb');
 const {
   DeleteCommand,
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
@@ -28,6 +36,13 @@ const clone = (value) => (value === undefined ? undefined : structuredClone(valu
 
 const conditionFailed = () =>
   new ConditionalCheckFailedException({ message: 'The conditional request failed', $metadata: {} });
+
+const transactionCanceled = (codes) =>
+  new TransactionCanceledException({
+    message: `Transaction cancelled, please refer cancellation reasons for specific reasons [${codes.join(', ')}]`,
+    CancellationReasons: codes.map((Code) => ({ Code })),
+    $metadata: {},
+  });
 
 function evaluate(expression, item, values = {}) {
   if (!expression) return true;
@@ -96,24 +111,8 @@ function applyUpdate(expression, item, values) {
   return next;
 }
 
-/**
- * @param {object} options
- * @param {object} options.client  DynamoDBDocumentClient 인스턴스(이 인스턴스만 가로챈다)
- * @param {string} options.tableName
- * @param {{hashKey:string, rangeKey:string}} options.primaryIndex
- * @param {Record<string,{hashKey:string, rangeKey:string}>} [options.globalIndexes]
- * @param {boolean} [options.lagIndexes]
- * @param {number} [options.pageSize]
- */
-function createFakeTable({
-  client,
-  tableName,
-  primaryIndex,
-  globalIndexes = {},
-  lagIndexes = false,
-  pageSize,
-}) {
-  const mock = mockClient(client);
+/** 테이블 하나의 상태와 명령 처리. 조건 평가(check)와 반영(apply)을 나눠 트랜잭션에서도 쓴다. */
+function makeTableState({ primaryIndex, globalIndexes = {}, lagIndexes = false, pageSize }) {
   const items = new Map();
   let indexView = new Map();
   const keyOf = (key) => JSON.stringify([key[primaryIndex.hashKey], key[primaryIndex.rangeKey]]);
@@ -125,70 +124,69 @@ function createFakeTable({
     if (!lagIndexes) indexView = new Map(items);
   };
 
-  const checkTable = (input) => {
-    if (input.TableName !== tableName) throw new Error(`알 수 없는 테이블: ${input.TableName}`);
+  /** 쓰기 명령 하나: check()는 조건만 평가하고, apply()는 반영한 뒤 응답을 돌려준다. */
+  const write = {
+    Put: (input) => {
+      const id = keyOf(input.Item);
+      return {
+        check: () => evaluate(input.ConditionExpression, items.get(id), input.ExpressionAttributeValues),
+        apply: () => {
+          const old = items.get(id);
+          items.set(id, clone(input.Item));
+          return input.ReturnValues === 'ALL_OLD' && old ? { Attributes: clone(old) } : {};
+        },
+      };
+    },
+    Delete: (input) => {
+      const id = keyOf(input.Key);
+      return {
+        check: () => evaluate(input.ConditionExpression, items.get(id), input.ExpressionAttributeValues),
+        apply: () => {
+          const old = items.get(id);
+          items.delete(id);
+          return input.ReturnValues === 'ALL_OLD' && old ? { Attributes: clone(old) } : {};
+        },
+      };
+    },
+    Update: (input) => {
+      const id = keyOf(input.Key);
+      const values = input.ExpressionAttributeValues;
+      return {
+        check: () => evaluate(input.ConditionExpression, items.get(id), values),
+        apply: () => {
+          const old = items.get(id);
+          const next = applyUpdate(input.UpdateExpression, old ?? { ...input.Key }, values);
+          items.set(id, next);
+          if (input.ReturnValues === 'ALL_OLD') return old ? { Attributes: clone(old) } : {};
+          if (input.ReturnValues === 'ALL_NEW') return { Attributes: clone(next) };
+          if (input.ReturnValues === 'UPDATED_NEW') {
+            const changed = Object.keys(next).filter((name) => next[name] !== old?.[name]);
+            return {
+              Attributes: Object.fromEntries(changed.map((name) => [name, clone(next[name])])),
+            };
+          }
+          if (input.ReturnValues && input.ReturnValues !== 'NONE') {
+            throw new Error(`가짜 테이블이 지원하지 않는 ReturnValues: ${input.ReturnValues}`);
+          }
+          return {};
+        },
+      };
+    },
+    ConditionCheck: (input) => {
+      const id = keyOf(input.Key);
+      return {
+        check: () => evaluate(input.ConditionExpression, items.get(id), input.ExpressionAttributeValues),
+        apply: () => ({}),
+      };
+    },
   };
 
-  mock.onAnyCommand().rejects(new Error('가짜 테이블이 지원하지 않는 명령'));
-
-  mock.on(GetCommand).callsFake(async (input) => {
-    checkTable(input);
-    await Promise.resolve();
+  const get = (input) => {
     const item = items.get(keyOf(input.Key));
     return item ? { Item: clone(item) } : {};
-  });
+  };
 
-  mock.on(PutCommand).callsFake(async (input) => {
-    checkTable(input);
-    await Promise.resolve();
-    const id = keyOf(input.Item);
-    if (!evaluate(input.ConditionExpression, items.get(id), input.ExpressionAttributeValues)) {
-      throw conditionFailed();
-    }
-    const old = items.get(id);
-    items.set(id, clone(input.Item));
-    commit();
-    return input.ReturnValues === 'ALL_OLD' && old ? { Attributes: clone(old) } : {};
-  });
-
-  mock.on(DeleteCommand).callsFake(async (input) => {
-    checkTable(input);
-    await Promise.resolve();
-    const id = keyOf(input.Key);
-    const old = items.get(id);
-    if (!evaluate(input.ConditionExpression, old, input.ExpressionAttributeValues)) {
-      throw conditionFailed();
-    }
-    items.delete(id);
-    commit();
-    return input.ReturnValues === 'ALL_OLD' && old ? { Attributes: clone(old) } : {};
-  });
-
-  mock.on(UpdateCommand).callsFake(async (input) => {
-    checkTable(input);
-    await Promise.resolve();
-    const id = keyOf(input.Key);
-    const old = items.get(id);
-    const values = input.ExpressionAttributeValues;
-    if (!evaluate(input.ConditionExpression, old, values)) throw conditionFailed();
-    const next = applyUpdate(input.UpdateExpression, old ?? { ...input.Key }, values);
-    items.set(id, next);
-    commit();
-    if (input.ReturnValues === 'ALL_OLD') return old ? { Attributes: clone(old) } : {};
-    if (input.ReturnValues === 'ALL_NEW') return { Attributes: clone(next) };
-    if (input.ReturnValues === 'UPDATED_NEW') {
-      const changed = Object.keys(next).filter((name) => next[name] !== old?.[name]);
-      return { Attributes: Object.fromEntries(changed.map((name) => [name, clone(next[name])])) };
-    }
-    if (input.ReturnValues && input.ReturnValues !== 'NONE') {
-      throw new Error(`가짜 테이블이 지원하지 않는 ReturnValues: ${input.ReturnValues}`);
-    }
-    return {};
-  });
-
-  mock.on(QueryCommand).callsFake(async (input) => {
-    checkTable(input);
-    await Promise.resolve();
+  const query = (input) => {
     const index = input.IndexName ? globalIndexes[input.IndexName] : primaryIndex;
     if (!index) throw new Error(`알 수 없는 인덱스: ${input.IndexName}`);
     const source = input.IndexName ? indexView : items;
@@ -226,20 +224,119 @@ function createFakeTable({
       };
     }
     return result;
+  };
+
+  return {
+    write,
+    get,
+    query,
+    commit,
+    view: {
+      items: () => [...items.values()].map(clone),
+      put: (item) => {
+        items.set(keyOf(item), clone(item));
+        commit();
+      },
+      settleIndexes: async () => {
+        indexView = new Map(items);
+      },
+    },
+  };
+}
+
+/**
+ * 클라이언트 하나에 테이블 여러 개를 붙인다(#57: WalkLog는 USER_COURSE와 USER_TABLE을 함께 쓴다).
+ * @param {object} options
+ * @param {object} options.client  DynamoDBDocumentClient 인스턴스(이 인스턴스만 가로챈다)
+ * @param {Record<string, {primaryIndex:{hashKey:string, rangeKey:string},
+ *   globalIndexes?:Record<string,{hashKey:string, rangeKey:string}>, lagIndexes?:boolean, pageSize?:number}>} options.tables
+ *   테이블 이름 → 정의
+ * @returns {{ mock, table:(name:string)=>{items, put, settleIndexes}, failNextTransaction:(error:Error)=>void, restore }}
+ */
+function createFakeTables({ client, tables }) {
+  const mock = mockClient(client);
+  const states = new Map(Object.entries(tables).map(([name, def]) => [name, makeTableState(def)]));
+  const pendingTransactionFailures = [];
+
+  const stateOf = (input) => {
+    const state = states.get(input.TableName);
+    if (!state) throw new Error(`알 수 없는 테이블: ${input.TableName}`);
+    return state;
+  };
+  const single = (kind) => async (input) => {
+    const state = stateOf(input);
+    await Promise.resolve();
+    const op = state.write[kind](input);
+    if (!op.check()) throw conditionFailed();
+    const result = op.apply();
+    state.commit();
+    return result;
+  };
+
+  mock.onAnyCommand().rejects(new Error('가짜 테이블이 지원하지 않는 명령'));
+
+  mock.on(GetCommand).callsFake(async (input) => {
+    const state = stateOf(input);
+    await Promise.resolve();
+    return state.get(input);
+  });
+  mock.on(PutCommand).callsFake(single('Put'));
+  mock.on(DeleteCommand).callsFake(single('Delete'));
+  mock.on(UpdateCommand).callsFake(single('Update'));
+  mock.on(QueryCommand).callsFake(async (input) => {
+    const state = stateOf(input);
+    await Promise.resolve();
+    return state.query(input);
+  });
+
+  mock.on(TransactWriteCommand).callsFake(async (input) => {
+    const entries = input.TransactItems.map((entry) => {
+      const kinds = Object.keys(entry);
+      if (kinds.length !== 1 || !['Put', 'Update', 'Delete', 'ConditionCheck'].includes(kinds[0]))
+        throw new Error(`가짜 테이블이 해석하지 못하는 트랜잭션 항목: ${kinds.join(',')}`);
+      const body = entry[kinds[0]];
+      return { state: stateOf(body), op: stateOf(body).write[kinds[0]](body) };
+    });
+    await Promise.resolve();
+    if (pendingTransactionFailures.length > 0) throw pendingTransactionFailures.shift();
+    // 모든 조건을 같은 상태에서 평가한다. 하나라도 실패하면 아무것도 쓰지 않는다.
+    const codes = entries.map(({ op }) => (op.check() ? 'None' : 'ConditionalCheckFailed'));
+    if (codes.includes('ConditionalCheckFailed')) throw transactionCanceled(codes);
+    for (const { op } of entries) op.apply();
+    for (const state of new Set(entries.map((e) => e.state))) state.commit();
+    return {};
   });
 
   return {
     mock,
-    items: () => [...items.values()].map(clone),
-    put: (item) => {
-      items.set(keyOf(item), clone(item));
-      commit();
+    table: (name) => {
+      const state = states.get(name);
+      if (!state) throw new Error(`알 수 없는 테이블: ${name}`);
+      return state.view;
     },
-    settleIndexes: async () => {
-      indexView = new Map(items);
-    },
+    failNextTransaction: (error) => pendingTransactionFailures.push(error),
     restore: () => mock.restore(),
   };
 }
 
-module.exports = { createFakeTable, evaluate };
+/**
+ * 테이블 하나짜리 가짜 DynamoDB(#46부터 쓰던 형태).
+ * @param {object} options
+ * @param {object} options.client  DynamoDBDocumentClient 인스턴스(이 인스턴스만 가로챈다)
+ * @param {string} options.tableName
+ * @param {{hashKey:string, rangeKey:string}} options.primaryIndex
+ * @param {Record<string,{hashKey:string, rangeKey:string}>} [options.globalIndexes]
+ * @param {boolean} [options.lagIndexes]
+ * @param {number} [options.pageSize]
+ */
+function createFakeTable({ client, tableName, ...definition }) {
+  const db = createFakeTables({ client, tables: { [tableName]: definition } });
+  return {
+    mock: db.mock,
+    ...db.table(tableName),
+    failNextTransaction: db.failNextTransaction,
+    restore: db.restore,
+  };
+}
+
+module.exports = { createFakeTable, createFakeTables, evaluate };

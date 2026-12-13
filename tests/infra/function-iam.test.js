@@ -19,6 +19,7 @@ const {
   effectiveMethodsOf,
   METHOD_VARIANTS,
   wiredTablesOf,
+  wiredTablePropsOf,
   requiredEnvOf,
   requiredGrantsOf,
   declaredGrantsOf,
@@ -157,7 +158,8 @@ describe.each(['dev', 'production'])('%s stage', (stage) => {
         expect(source).not.toContain(word);
     });
 
-    test('어떤 함수에도 TransactWriteItems가 없다 (WalkLog.recordOnce는 #57 범위)', () => {
+    // #57: TransactWriteItems는 IAM 작업이 아니다. 트랜잭션은 항목별 PutItem·UpdateItem 권한으로 허가된다.
+    test('어떤 함수에도 존재하지 않는 IAM 작업 TransactWriteItems를 선언하지 않는다', () => {
       for (const fn of Object.values(config.functions))
         expect(JSON.stringify(fn.permissions)).not.toContain('TransactWriteItems');
     });
@@ -409,7 +411,9 @@ describe('유도 규칙의 근거도 코드와 맞는다', () => {
     const { methods } = analyzeAdapter(
       'layers/data-access/nodejs/adapters/dynamo/DynamoUserCourseStore.js',
     );
-    expect(methods['#updateRecent']).toEqual([{ command: 'UpdateCommand', indexes: null }]);
+    expect(methods['#updateRecent']).toEqual([
+      { command: 'UpdateCommand', indexes: null, tableProp: 'tableName' },
+    ]);
     expect(methods.recordRecent.map(({ command }) => command).sort()).toEqual([
       'GetCommand',
       'UpdateCommand',
@@ -420,14 +424,53 @@ describe('유도 규칙의 근거도 코드와 맞는다', () => {
     const { methods } = analyzeAdapter(
       'layers/data-access/nodejs/adapters/dynamo/DynamoUserCourseStore.js',
     );
-    expect(methods.getCounts).toEqual([{ command: 'QueryCommand', indexes: null }]);
-    expect(methods.listSaved).toEqual([{ command: 'QueryCommand', indexes: 'dynamic' }]);
-    expect(methods.remove).toEqual([{ command: 'DeleteCommand', indexes: null }]);
+    const query = { command: 'QueryCommand', tableProp: 'tableName' };
+    expect(methods.getCounts).toEqual([{ ...query, indexes: null }]);
+    expect(methods.listSaved).toEqual([{ ...query, indexes: 'dynamic' }]);
+    expect(methods.remove).toEqual([
+      { command: 'DeleteCommand', indexes: null, tableProp: 'tableName' },
+    ]);
     const profile = analyzeAdapter(
       'layers/data-access/nodejs/adapters/dynamo/DynamoUserProfileStore.js',
     );
     expect(profile.methods.findByEmail).toEqual([
-      { command: 'QueryCommand', indexes: ['EmailIndex'] },
+      { command: 'QueryCommand', indexes: ['EmailIndex'], tableProp: 'tableName' },
     ]);
+  });
+
+  test('#57 TransactWriteCommand는 항목별 Put·Update로 펼치고, TableName 속성으로 테이블을 고른다', () => {
+    const { methods } = analyzeAdapter(
+      'layers/data-access/nodejs/adapters/dynamo/DynamoWalkLog.js',
+    );
+    const byTable = (list) =>
+      list.map(({ command, tableProp }) => `${command} ${tableProp}`).sort();
+    expect(byTable(methods.recordOnce)).toEqual([
+      'GetCommand legacyTableName',
+      'GetCommand tableName',
+      'GetCommand tableName',
+      'PutCommand tableName',
+      'UpdateCommand tableName',
+    ]);
+    expect(byTable(methods.getStats)).toEqual([
+      'GetCommand legacyTableName',
+      'GetCommand tableName',
+    ]);
+    expect(methods.recordOnce.map(({ command }) => command)).not.toContain('TransactWriteCommand');
+  });
+
+  test('#57 조립 코드의 legacyTableName: TABLES.X가 PORT_RESOURCES.tableProps와 같다', () => {
+    for (const svc of ['course-catalog', 'user-activity', 'identity']) {
+      const wired = wiredTablePropsOf(svc);
+      for (const file of awsAdaptersOf(svc).filter((f) => f.includes('/dynamo/'))) {
+        const adapter = path.basename(file, '.js');
+        const { tableProps = {} } = PORT_RESOURCES[portOfAdapter(file)];
+        const { tableName, ...rest } = wired[adapter] ?? {};
+        expect([svc, adapter, rest]).toEqual([svc, adapter, tableProps]);
+      }
+    }
+    expect(wiredTablePropsOf('user-activity').DynamoWalkLog).toEqual({
+      tableName: 'userCourse',
+      legacyTableName: 'user',
+    });
   });
 });
